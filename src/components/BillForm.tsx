@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useApp } from '../store/AppContext';
 import { Bill } from '../types';
@@ -32,12 +32,27 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
   const [allocations, setAllocations] = useState<Record<string, number>>(initialAllocations);
   const [note, setNote] = useState(initialBill?.note ?? '');
   const [saving, setSaving] = useState(false);
+  const defaultsLoaded = useRef(false);
   const totalNumber = Number(total) || 0;
   const customTotal = useMemo(() => participants.reduce((sum, id) => sum + (allocations[id] ?? 0), 0), [participants, allocations]);
   const toggleParticipant = (id: string) => setParticipants((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  useEffect(() => {
+    if (initialBill || defaultsLoaded.current || trips.length === 0 || activeUsers.length === 0) return;
+    defaultsLoaded.current = true;
+    setTripId((current) => current || trips[0].id);
+    setPaidBy((current) => current || activeUsers[0].id);
+    setParticipants((current) => current.length > 0 ? current : activeUsers.map((user) => user.id));
+  }, [activeUsers, initialBill, trips]);
   const submit = async () => {
-    if (!name.trim() || totalNumber <= 0 || !tripId || !paidBy || participants.length === 0) {
-      Alert.alert('Thiếu dữ liệu', 'Điền tên, tổng tiền, chuyến đi, người ứng tiền và ít nhất một thành viên.');
+    const missing = [
+      !name.trim() ? 'Tên bill' : '',
+      totalNumber <= 0 ? 'Tổng tiền' : '',
+      !tripId ? 'Chuyến đi' : '',
+      !paidBy ? 'Người ứng tiền' : '',
+      participants.length === 0 ? 'Thành viên tham gia' : '',
+    ].filter(Boolean);
+    if (missing.length > 0) {
+      Alert.alert('Thiếu dữ liệu', `Cần nhập/chọn: ${missing.join(', ')}.`);
       return;
     }
     const allocationInput = participants.map((userId) => ({ userId, amount: allocations[userId] ?? 0 }));

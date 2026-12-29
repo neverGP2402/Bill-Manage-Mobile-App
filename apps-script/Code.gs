@@ -14,9 +14,12 @@ function doGet(e) {
     requestId = e && e.parameter ? e.parameter.requestId || '' : '';
     const action = e && e.parameter && e.parameter.action ? e.parameter.action : 'app.health';
     const payload = e && e.parameter && e.parameter.payload ? JSON.parse(e.parameter.payload) : {};
+    if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
     const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill'];
-    if (writeActions.indexOf(action) >= 0) throw appError('VALIDATION_ERROR','GET chỉ hỗ trợ read action.');
-    const data = routeAction(action,payload);
+    if (writeActions.indexOf(action) >= 0 && !requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
+    const data = writeActions.indexOf(action) >= 0
+      ? executeWrite(requestId, () => routeAction(action,payload))
+      : routeAction(action,payload);
     return jsonResponse({success:true,data,error:null,meta:{requestId,timestamp:new Date().toISOString()}});
   } catch (error) {
     const code = error.code || 'SERVER_ERROR';

@@ -32,14 +32,20 @@ export async function saveConfig(config: AppConfig) {
 export async function apiRequest<T>(action: string, payload: unknown = {}, requestId?: string): Promise<T> {
   const config = await getConfig();
   if (!config?.webAppUrl) throw new Error('Chưa cấu hình Apps Script Web App URL.');
-  const readActions = new Set(['app.health','trip.list','user.list','bill.list','bill.get','payment.history','report.summary','report.expenses']);
+  const getActions = new Set([
+    'app.health','trip.list','trip.create','trip.update',
+    'user.list','user.create','user.update','user.softDelete','user.restore',
+    'bill.list','bill.get','bill.create','bill.update','bill.softDelete','bill.restore',
+    'payment.confirmDetail','payment.confirmBill','payment.history',
+    'report.summary','report.expenses',
+  ]);
   const finalRequestId = requestId ?? uuid();
-  const response = await fetch(readActions.has(action)
+  const response = await fetch(getActions.has(action)
     ? `${config.webAppUrl}?action=${encodeURIComponent(action)}&requestId=${encodeURIComponent(finalRequestId)}&payload=${encodeURIComponent(JSON.stringify(payload))}`
     : config.webAppUrl, {
-    method: readActions.has(action) ? 'GET' : 'POST',
-    headers: readActions.has(action) ? undefined : { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: readActions.has(action) ? undefined : JSON.stringify({ action, requestId: finalRequestId, payload }),
+    method: getActions.has(action) ? 'GET' : 'POST',
+    headers: getActions.has(action) ? undefined : { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: getActions.has(action) ? undefined : JSON.stringify({ action, requestId: finalRequestId, payload }),
     redirect: 'follow',
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

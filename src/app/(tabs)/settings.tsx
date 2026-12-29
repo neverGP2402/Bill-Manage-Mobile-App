@@ -7,7 +7,7 @@ import { useApp } from '../../store/AppContext';
 import { colors, radius, spacing } from '../../theme';
 
 export default function Settings() {
-  const { configure, refresh, config, demoMode, trips, createTrip, updateTrip, isPending } = useApp();
+  const { configure, refresh, config, trips, createTrip, updateTrip, isPending } = useApp();
   const params = useLocalSearchParams<{ webAppUrl?: string; spreadsheetId?: string }>();
   const handledSetupLink = useRef(false);
   const [url, setUrl] = useState(config?.webAppUrl ?? '');
@@ -57,7 +57,7 @@ export default function Settings() {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: spacing.lg, paddingTop: 54 }}>
       <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800' }}>Cài đặt</Text>
-      <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{demoMode ? 'Đang dùng demo development.' : 'Dữ liệu chính từ Google Sheets.'}</Text>
+      <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Dữ liệu chính từ Google Sheets.</Text>
       <View style={{ backgroundColor: colors.surface, padding: spacing.md, borderRadius: radius.lg, marginTop: spacing.lg, borderWidth: 1, borderColor: colors.border }}>
         <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18 }}>Google Sheets Configuration</Text>
         <Text style={{ color: colors.textSecondary, marginTop: 8 }}>Apps Script Web App URL</Text>

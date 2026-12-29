@@ -1187,7 +1187,7 @@ AI Agent không được tự ý thay đổi các quyết định đã thống n
 3. Không tự ý thay đổi schema hoặc business rules mà không cập nhật tài liệu.
 4. Ưu tiên hoàn thành từng phase có thể chạy và kiểm thử được.
 5. Không tạo mock data như dữ liệu thật trong production.
-6. Có seed/demo data riêng cho development.
+6. Development cũng lấy dữ liệu từ Google Sheets; không tạo demo data local.
 7. Viết unit test cho công thức chia tiền, công nợ và trạng thái thanh toán.
 8. Viết integration test cho Apps Script API ở mức có thể kiểm thử.
 9. Sau mỗi phase, báo cáo:

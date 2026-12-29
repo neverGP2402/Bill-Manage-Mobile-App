@@ -32,7 +32,7 @@ npx expo start --android
 5. Mở app → Cài đặt → nhập Web App URL và Spreadsheet ID.
 6. Bấm Kiểm tra kết nối.
 
-Trong development không cấu hình API, app dùng demo data local. Production không dùng demo data.
+Nếu chưa cấu hình API, app báo lỗi rõ ràng và không dùng dữ liệu giả.
 
 ## Scripts
 

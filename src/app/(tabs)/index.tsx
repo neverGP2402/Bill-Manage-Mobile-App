@@ -15,7 +15,7 @@ function statusFor(details: Array<{ status: 'UNPAID' | 'PAID' }>) {
 }
 
 export default function Dashboard() {
-  const { bills, users, loading, error, refresh, demoMode } = useApp();
+  const { bills, users, loading, error, refresh } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const active = bills.filter((bill) => !bill.is_deleted);
@@ -33,7 +33,7 @@ export default function Dashboard() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}>
       <View style={{ padding: spacing.lg, paddingTop: 54 }}>
         <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800' }}>Tổng quan</Text>
-        <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{demoMode ? 'Chế độ demo development' : 'Dữ liệu từ Google Sheets'}</Text>
+        <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Dữ liệu từ Google Sheets</Text>
         {error ? <Pressable onPress={() => void refresh()} style={{ backgroundColor: '#FFE4E1', padding: 12, borderRadius: radius.md, marginTop: 12 }}><Text style={{ color: colors.danger }}>{error}</Text></Pressable> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg }}>
           {[['Tổng chi phí', total], ['Đã thu', collected], ['Còn nợ', outstanding], ['Số bill', active.length]].map(([label, value]) => (
