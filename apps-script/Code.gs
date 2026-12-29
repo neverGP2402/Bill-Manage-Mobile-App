@@ -1,0 +1,356 @@
+const SHEETS = ['Trips','Users','Categories','Bills','BillDetails','PaymentHistory'];
+const HEADERS = {
+  Trips: ['id','name','description','start_date','end_date','currency','created_at','updated_at','is_deleted','deleted_at'],
+  Users: ['id','name','avatar_color','note','created_at','updated_at','is_deleted','deleted_at'],
+  Categories: ['id','name','icon','color','sort_order','is_active'],
+  Bills: ['id','trip_id','name','category_id','total_amount','paid_by_user_id','split_method','note','bill_date','created_at','updated_at','is_deleted','deleted_at'],
+  BillDetails: ['id','bill_id','debtor_user_id','creditor_user_id','allocated_amount','amount_due','amount_paid','status','note','created_at','updated_at','paid_at'],
+  PaymentHistory: ['id','bill_id','bill_detail_id','debtor_user_id','creditor_user_id','amount','paid_at','action_source','request_id','note'],
+};
+
+function doGet(e) {
+  let requestId = '';
+  try {
+    requestId = e && e.parameter ? e.parameter.requestId || '' : '';
+    const action = e && e.parameter && e.parameter.action ? e.parameter.action : 'app.health';
+    const payload = e && e.parameter && e.parameter.payload ? JSON.parse(e.parameter.payload) : {};
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill'];
+    if (writeActions.indexOf(action) >= 0) throw appError('VALIDATION_ERROR','GET chỉ hỗ trợ read action.');
+    const data = routeAction(action,payload);
+    return jsonResponse({success:true,data,error:null,meta:{requestId,timestamp:new Date().toISOString()}});
+  } catch (error) {
+    const code = error.code || 'SERVER_ERROR';
+    const message = error.message || 'Lỗi máy chủ Apps Script.';
+    return jsonResponse({success:false,data:null,error:{code,message},meta:{requestId,timestamp:new Date().toISOString()}});
+  }
+}
+
+function doPost(e) {
+  let requestId = '';
+  try {
+    const body = JSON.parse(e.postData.contents);
+    requestId = body.requestId || '';
+    const action = body.action;
+    const payload = body.payload || {};
+    if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
+    if (!action) throw appError('VALIDATION_ERROR','Thiếu action.');
+    if (!requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill'];
+    const data = writeActions.indexOf(action) >= 0 ? executeWrite(requestId, () => routeAction(action,payload)) : routeAction(action,payload);
+    return jsonResponse({success:true,data,error:null,meta:{requestId,timestamp:new Date().toISOString()}});
+  } catch (error) {
+    const code = error.code || 'SERVER_ERROR';
+    const message = code === 'SERVER_ERROR' ? 'Lỗi máy chủ Apps Script.' : error.message;
+    return jsonResponse({success:false,data:null,error:{code,message},meta:{requestId,timestamp:new Date().toISOString()}});
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function appError(code,message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function executeWrite(requestId, handler) {
+  const props = PropertiesService.getScriptProperties();
+  const cacheKey = 'IDEMPOTENCY:' + requestId;
+  const cached = props.getProperty(cacheKey);
+  if (cached) return JSON.parse(cached);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const cachedAgain = props.getProperty(cacheKey);
+    if (cachedAgain) return JSON.parse(cachedAgain);
+    const result = handler();
+    props.setProperty(cacheKey, JSON.stringify(result));
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function routeAction(action,payload) {
+  switch(action) {
+    case 'app.health': return {status:'ok',timestamp:new Date().toISOString()};
+    case 'trip.list': return readRows('Trips').filter(r=>!r.is_deleted);
+    case 'trip.create': return createTrip(payload);
+    case 'trip.update': return updateTrip(payload);
+    case 'user.list': return readRows('Users');
+    case 'user.create': return createUser(payload);
+    case 'user.update': return updateUser(payload);
+    case 'user.softDelete': return softDeleteUser(payload);
+    case 'user.restore': return restoreUser(payload);
+    case 'category.list': return readRows('Categories').filter(r=>r.is_active);
+    case 'bill.list': return listBills();
+    case 'bill.get': return getBill(payload.id);
+    case 'bill.create': return createBill(payload);
+    case 'bill.update': return updateBill(payload);
+    case 'bill.softDelete': return softDeleteBill(payload);
+    case 'bill.restore': return restoreBill(payload);
+    case 'payment.confirmDetail': return confirmDetail(payload);
+    case 'payment.confirmBill': return confirmBill(payload);
+    case 'payment.history': return readRows('PaymentHistory');
+    case 'report.summary': return reportSummary();
+    case 'report.expenses': return reportExpenses();
+    default: throw appError('VALIDATION_ERROR','Action không hỗ trợ.');
+  }
+}
+
+function getSpreadsheet() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (!id) throw appError('SERVER_ERROR','Chưa cấu hình SPREADSHEET_ID.');
+  return SpreadsheetApp.openById(id);
+}
+
+function getSheet(name) {
+  const sheet = getSpreadsheet().getSheetByName(name);
+  if (!sheet) throw appError('SERVER_ERROR','Không tìm thấy sheet ' + name + '.');
+  const header = sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0];
+  const expected = HEADERS[name];
+  if (header.join('|') !== expected.join('|')) throw appError('SERVER_ERROR','Header sheet ' + name + ' không đúng.');
+  return sheet;
+}
+
+function readRows(name) {
+  const sheet = getSheet(name);
+  if (sheet.getLastRow() < 2) return [];
+  const values = sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getValues();
+  return values.map(row => {
+    const obj = {};
+    HEADERS[name].forEach((key,i)=>obj[key]=normalizeValue(key,row[i]));
+    return obj;
+  });
+}
+
+function normalizeValue(key,value) {
+  if (value === '' || value === null) return key === 'is_deleted' || key === 'is_active' ? false : undefined;
+  if (key === 'is_deleted' || key === 'is_active') return value === true || value === 'TRUE' || value === 'true';
+  if (['total_amount','allocated_amount','amount_due','amount_paid','amount','sort_order'].indexOf(key)>=0) return Number(value);
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function writeRows(name,rows) {
+  const sheet = getSheet(name);
+  const headers = HEADERS[name];
+  const last = Math.max(sheet.getLastRow(),2);
+  sheet.getRange(2,1,last-1,headers.length).clearContent();
+  if (!rows.length) return;
+  const values = rows.map(row=>headers.map(key=>row[key] === undefined ? '' : row[key]));
+  sheet.getRange(2,1,values.length,headers.length).setValues(values);
+}
+
+function appendRow(name,row) {
+  const sheet = getSheet(name);
+  sheet.appendRow(HEADERS[name].map(key=>row[key] === undefined ? '' : row[key]));
+}
+
+function setRow(name,id,updates) {
+  const rows = readRows(name);
+  const index = rows.findIndex(r=>r.id===id);
+  if (index<0) throw appError('NOT_FOUND','Không tìm thấy record.');
+  rows[index] = Object.assign({},rows[index],updates);
+  writeRows(name,rows);
+  return rows[index];
+}
+
+function findRow(name,id) {
+  const row = readRows(name).find(r=>r.id===id);
+  if (!row) throw appError('NOT_FOUND','Không tìm thấy record.');
+  return row;
+}
+
+function requireText(value,label) {
+  if (typeof value !== 'string' || !value.trim()) throw appError('VALIDATION_ERROR','Thiếu ' + label + '.');
+  return value.trim();
+}
+
+function requireNumber(value,label) {
+  const number = Number(value);
+  if (!isFinite(number)) throw appError('VALIDATION_ERROR',label + ' phải là số.');
+  return number;
+}
+
+function requireUuid(value,label) {
+  const text = requireText(value,label);
+  if (!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(text)) throw appError('VALIDATION_ERROR',label + ' không hợp lệ.');
+  return text;
+}
+
+function now() { return new Date().toISOString(); }
+function uuid() { return Utilities.getUuid(); }
+
+function createTrip(p) {
+  const timestamp = now();
+  const row = {id:uuid(),name:requireText(p.name,'Tên chuyến đi'),description:p.description||'',start_date:p.start_date||'',end_date:p.end_date||'',currency:p.currency||'VND',created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
+  appendRow('Trips',row); return row;
+}
+
+function updateTrip(p) {
+  const id=requireUuid(p.id,'Trip ID');
+  const current=findRow('Trips',id);
+  if (p.updated_at && p.updated_at!==current.updated_at) throw appError('CONFLICT','Dữ liệu chuyến đi đã thay đổi.');
+  return setRow('Trips',id,{name:requireText(p.name,'Tên chuyến đi'),description:p.description||'',start_date:p.start_date||'',end_date:p.end_date||'',currency:p.currency||'VND',updated_at:now()});
+}
+
+function createUser(p) {
+  const timestamp=now();
+  const row={id:uuid(),name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',note:p.note||'',created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
+  appendRow('Users',row); return row;
+}
+
+function updateUser(p) {
+  const id=requireUuid(p.id,'User ID');
+  const current=findRow('Users',id);
+  if (p.updated_at && p.updated_at!==current.updated_at) throw appError('CONFLICT','Dữ liệu thành viên đã thay đổi.');
+  return setRow('Users',id,{name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',note:p.note||'',updated_at:now()});
+}
+
+function softDeleteUser(p) {
+  const id=requireUuid(p.id,'User ID');
+  const current=findRow('Users',id);
+  if (current.is_deleted) return current;
+  return setRow('Users',id,{is_deleted:true,deleted_at:now(),updated_at:now()});
+}
+
+function restoreUser(p) {
+  const id=requireUuid(p.id,'User ID');
+  return setRow('Users',id,{is_deleted:false,deleted_at:'',updated_at:now()});
+}
+
+function listBills() {
+  const details = readRows('BillDetails');
+  return readRows('Bills').map(bill=>Object.assign({},bill,{details:details.filter(d=>d.bill_id===bill.id)}));
+}
+
+function getBill(id) {
+  const bill=findRow('Bills',requireUuid(id,'Bill ID'));
+  bill.details=readRows('BillDetails').filter(d=>d.bill_id===bill.id);
+  return bill;
+}
+
+function equalSplit(total,userIds) {
+  const base=Math.floor(total/userIds.length);
+  let remainder=total-base*userIds.length;
+  return userIds.map(userId=>{const extra=remainder>0?1:0;remainder-=extra;return {userId,amount:base+extra};});
+}
+
+function buildAllocations(p) {
+  const participants=(p.participants||[]).map(id=>requireUuid(id,'Participant ID'));
+  if (!participants.length) throw appError('VALIDATION_ERROR','Cần ít nhất một thành viên.');
+  const total=requireNumber(p.total_amount,'Tổng tiền');
+  if (total<=0) throw appError('VALIDATION_ERROR','Tổng tiền phải dương.');
+  if (p.split_method==='EQUAL') return equalSplit(total,participants);
+  if (p.split_method==='CUSTOM') {
+    const allocations=(p.allocations||[]);
+    const map={};
+    allocations.forEach(a=>map[requireUuid(a.userId,'Participant ID')]=requireNumber(a.amount,'Phân bổ'));
+    const result=participants.map(userId=>({userId,amount:map[userId]===undefined?0:map[userId]}));
+    const sum=result.reduce((a,b)=>a+b.amount,0);
+    if (sum!==total || result.some(r=>r.amount<0)) throw appError('VALIDATION_ERROR','Tổng phân bổ không bằng tổng bill.');
+    return result;
+  }
+  throw appError('VALIDATION_ERROR','Split method không hợp lệ.');
+}
+
+function validateBillPayload(p) {
+  const tripId=requireUuid(p.trip_id,'Trip ID');
+  const paidBy=requireUuid(p.paid_by_user_id,'Người ứng tiền');
+  findRow('Trips',tripId);
+  const paid=findRow('Users',paidBy);
+  if (paid.is_deleted) throw appError('VALIDATION_ERROR','Người ứng tiền đã xóa mềm.');
+  const allocations=buildAllocations(p);
+  allocations.forEach(a=>{
+    const user=findRow('Users',a.userId);
+    if (user.is_deleted) throw appError('VALIDATION_ERROR','Thành viên đã xóa mềm.');
+  });
+  return {tripId,paidBy,allocations};
+}
+
+function createBill(p) {
+  const validated=validateBillPayload(p);
+  const timestamp=now();
+  const billId=uuid();
+  const bill={id:billId,trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||timestamp,created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
+  appendRow('Bills',bill);
+  validated.allocations.filter(a=>a.userId!==validated.paidBy).forEach(a=>{
+    appendRow('BillDetails',{id:uuid(),bill_id:billId,debtor_user_id:a.userId,creditor_user_id:validated.paidBy,allocated_amount:a.amount,amount_due:a.amount,amount_paid:0,status:'UNPAID',note:'',created_at:timestamp,updated_at:timestamp,paid_at:''});
+  });
+  return getBill(billId);
+}
+
+function updateBill(p) {
+  const id=requireUuid(p.id,'Bill ID');
+  const current=findRow('Bills',id);
+  if (p.updated_at && p.updated_at!==current.updated_at) throw appError('CONFLICT','Bill đã thay đổi.');
+  const validated=validateBillPayload(p);
+  const oldDetails=readRows('BillDetails').filter(d=>d.bill_id===id);
+  const paidDetails=oldDetails.filter(d=>d.status==='PAID');
+  const oldAllocations=oldDetails.reduce((map,d)=>{map[d.debtor_user_id]=d.allocated_amount;return map;},{});
+  const newAllocations=validated.allocations.reduce((map,a)=>{if(a.userId!==validated.paidBy) map[a.userId]=a.amount;return map;},{});
+  const sameAllocations=Object.keys(oldAllocations).length===Object.keys(newAllocations).length && Object.keys(oldAllocations).every(key=>oldAllocations[key]===newAllocations[key]);
+  if (paidDetails.length && (validated.paidBy!==current.paid_by_user_id || !sameAllocations)) throw appError('CONFLICT','Bill đã có thanh toán; thay đổi người ứng tiền/phân bổ không thể reconcile an toàn.');
+  const timestamp=now();
+  setRow('Bills',id,{trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||current.bill_date,updated_at:timestamp});
+  if (!paidDetails.length) {
+    const all=readRows('BillDetails').filter(d=>d.bill_id!==id);
+    validated.allocations.filter(a=>a.userId!==validated.paidBy).forEach(a=>all.push({id:uuid(),bill_id:id,debtor_user_id:a.userId,creditor_user_id:validated.paidBy,allocated_amount:a.amount,amount_due:a.amount,amount_paid:0,status:'UNPAID',note:'',created_at:timestamp,updated_at:timestamp,paid_at:''}));
+    writeRows('BillDetails',all);
+  }
+  return getBill(id);
+}
+
+function softDeleteBill(p) {
+  const id=requireUuid(p.id,'Bill ID');
+  return setRow('Bills',id,{is_deleted:true,deleted_at:now(),updated_at:now()});
+}
+
+function restoreBill(p) {
+  const id=requireUuid(p.id,'Bill ID');
+  return setRow('Bills',id,{is_deleted:false,deleted_at:'',updated_at:now()});
+}
+
+function confirmDetail(p) {
+  const id=requireUuid(p.billDetailId,'BillDetail ID');
+  const detail=findRow('BillDetails',id);
+  if (detail.status==='PAID') throw appError('CONFLICT','Khoản này đã thanh toán.');
+  const timestamp=now();
+  setRow('BillDetails',id,{amount_paid:detail.amount_due,status:'PAID',paid_at:timestamp,updated_at:timestamp});
+  appendRow('PaymentHistory',{id:uuid(),bill_id:detail.bill_id,bill_detail_id:id,debtor_user_id:detail.debtor_user_id,creditor_user_id:detail.creditor_user_id,amount:detail.amount_due,paid_at:timestamp,action_source:'DETAIL',request_id:p.requestId||'',note:''});
+  return getBill(detail.bill_id);
+}
+
+function confirmBill(p) {
+  const billId=requireUuid(p.billId,'Bill ID');
+  const details=readRows('BillDetails').filter(d=>d.bill_id===billId && d.status==='UNPAID');
+  if (!details.length) throw appError('CONFLICT','Bill không còn khoản nợ.');
+  const timestamp=now();
+  details.forEach(detail=>{
+    setRow('BillDetails',detail.id,{amount_paid:detail.amount_due,status:'PAID',paid_at:timestamp,updated_at:timestamp});
+    appendRow('PaymentHistory',{id:uuid(),bill_id:billId,bill_detail_id:detail.id,debtor_user_id:detail.debtor_user_id,creditor_user_id:detail.creditor_user_id,amount:detail.amount_due,paid_at:timestamp,action_source:'BILL_MASTER',request_id:p.requestId||'',note:''});
+  });
+  return getBill(billId);
+}
+
+function reportSummary() {
+  const bills=readRows('Bills').filter(b=>!b.is_deleted);
+  const details=readRows('BillDetails').filter(d=>bills.some(b=>b.id===d.bill_id));
+  const collected=details.reduce((s,d)=>s+d.amount_paid,0);
+  const outstanding=details.reduce((s,d)=>s+d.amount_due-d.amount_paid,0);
+  const billStatus=bills.map(b=>{const ds=details.filter(d=>d.bill_id===b.id);if(!ds.length)return 'NO_DEBT';const paid=ds.filter(d=>d.status==='PAID').length;return paid===0?'UNPAID':paid===ds.length?'PAID':'PARTIAL';});
+  return {totalCost:bills.reduce((s,b)=>s+b.total_amount,0),collected,outstanding,billCount:bills.length,paidBillCount:billStatus.filter(s=>s==='PAID'||s==='NO_DEBT').length,outstandingBillCount:billStatus.filter(s=>s==='UNPAID'||s==='PARTIAL').length};
+}
+
+function reportExpenses() {
+  const bills=readRows('Bills').filter(b=>!b.is_deleted);
+  const details=readRows('BillDetails').filter(d=>bills.some(b=>b.id===d.bill_id));
+  const categories=readRows('Categories');
+  const users=readRows('Users');
+  const byCategory=categories.map(c=>({categoryId:c.id,name:c.name,total:bills.filter(b=>b.category_id===c.id).reduce((s,b)=>s+b.total_amount,0)}));
+  const byDate=bills.reduce((map,b)=>{const date=String(b.bill_date).slice(0,10);map[date]=(map[date]||0)+b.total_amount;return map;},{});
+  const byMember=users.map(u=>({userId:u.id,name:u.name,total:details.filter(d=>d.debtor_user_id===u.id).reduce((s,d)=>s+d.amount_due,0)}));
+  return {byCategory,byDate:Object.keys(byDate).sort().map(date=>({date,total:byDate[date]})),byMember};
+}
