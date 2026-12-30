@@ -29,7 +29,14 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-font",
-      "expo-splash-screen"
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F1E8FF",
+          "image": "./assets/Travel-Expense-Manager-Splash-logo.png",
+          "imageWidth": 200
+        }
+      ]
     ]
   }
 }

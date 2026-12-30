@@ -39,7 +39,7 @@ const dateToIso = (date: string) => `${date}T12:00:00.000Z`;
 export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKey }: {
   initialBill?: Bill; onSubmit: (input: BillFormInput, images: BillImageInput[]) => Promise<void>; submitLabel: string; pendingKey: string;
 }) {
-  const { users, trips, billImages, isPending } = useApp();
+  const { users, trips, billImages, isPending, withProcessing } = useApp();
   const activeUsers = users.filter((u) => !u.is_deleted);
   const initialParticipants = initialBill
     ? Array.from(new Set((initialBill.details ?? []).map((d) => d.debtor_user_id).concat(initialBill.paid_by_user_id)))
@@ -112,14 +112,14 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       const finalAllocations = splitMethod === 'EQUAL'
         ? Object.fromEntries(equalSplit(totalNumber, participants).map((x) => [x.userId, x.amount]))
         : allocations;
-      await onSubmit({ id: initialBill?.id ?? undefined, trip_id: tripId, name: name.trim(), total_amount: totalNumber,
+      await withProcessing(() => onSubmit({ id: initialBill?.id ?? undefined, trip_id: tripId, name: name.trim(), total_amount: totalNumber,
         paid_by_user_id: paidBy, split_method: splitMethod, note: note.trim() || undefined,
         bill_date: dateToIso(todayLocalDate()), payment_date: dateToIso(paymentDate), participants, allocations: finalAllocations }, selectedImagesRef.current.map((asset) => ({
           uri: asset.uri,
           fileName: asset.fileName ?? `bill-${Date.now()}.jpg`,
           mimeType: asset.mimeType ?? 'image/jpeg',
           base64: asset.base64 ?? '',
-        })).filter((image) => image.base64));
+        })).filter((image) => image.base64)));
       resetForm();
     } catch (e) {
       Alert.alert('Không thể lưu', e instanceof Error ? e.message : 'Lỗi không xác định.');

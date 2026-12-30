@@ -31,6 +31,7 @@ type ContextValue = {
   config: AppConfig | null;
   isPending: (key: string) => boolean;
   isProcessing: boolean;
+  withProcessing: <T>(task: () => Promise<T>) => Promise<T>;
   refresh: () => Promise<void>;
   configure: (config: AppConfig) => Promise<void>;
   createUser: (name: string, avatar_color?: string, avatar?: string, note?: string) => Promise<void>;
@@ -61,6 +62,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pendingRef = React.useRef(new Set<string>());
   const pendingPromiseRef = React.useRef(new Map<string, Promise<unknown>>());
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
+  const [processingCount, setProcessingCount] = useState(0);
 
   const runPending = useCallback(async (key: string, task: PendingTask) => {
     const existing = pendingPromiseRef.current.get(key);
@@ -77,8 +79,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return promise;
   }, []);
 
+  const withProcessing = useCallback(async <T,>(task: () => Promise<T>) => {
+    setProcessingCount((count) => count + 1);
+    try {
+      return await task();
+    } finally {
+      setProcessingCount((count) => Math.max(0, count - 1));
+    }
+  }, []);
+
   const isPending = useCallback((key: string) => pendingKeys.has(key), [pendingKeys]);
-  const isProcessing = pendingKeys.size > 0;
+  const isProcessing = pendingKeys.size > 0 || processingCount > 0;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -238,8 +249,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<ContextValue>(() => ({
     users, trips, bills, paymentHistory, billImages, loading, error, config,
-    isPending, isProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill,
-  }), [users, trips, bills, paymentHistory, billImages, loading, error, config, isPending, isProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
+    isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill,
+  }), [users, trips, bills, paymentHistory, billImages, loading, error, config, isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

@@ -5,7 +5,7 @@ import type { BillImage } from '../types';
 
 export async function uploadBillImage(billId: string, image: BillImageInput) {
   const uploadId = uuid();
-  const chunkSize = 32 * 1024;
+  const chunkSize = 256 * 1024;
   const totalChunks = Math.ceil(image.base64.length / chunkSize);
   try {
     for (let index = 0; index < totalChunks; index += 1) {

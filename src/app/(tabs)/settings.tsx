@@ -6,6 +6,12 @@ import { apiRequest } from '../../services/api';
 import { useApp } from '../../store/AppContext';
 import { colors, radius, spacing } from '../../theme';
 
+function formatTripDate(value?: string) {
+  if (!value) return 'Chưa đặt';
+  const [year, month, day] = value.slice(0, 10).split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
 export default function Settings() {
   const { configure, refresh, config, trips, createTrip, updateTrip, isPending } = useApp();
   const params = useLocalSearchParams<{ webAppUrl?: string; spreadsheetId?: string }>();
@@ -78,7 +84,19 @@ export default function Settings() {
         <TextInput value={tripEnd} onChangeText={setTripEnd} placeholder="Ngày kết thúc YYYY-MM-DD" style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 13, marginTop: 10, color: colors.text }} />
         <TextInput value={tripCurrency} onChangeText={setTripCurrency} placeholder="Tiền tệ VND" style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 13, marginTop: 10, color: colors.text }} />
         <Pressable disabled={isPending('trip.create') || (editingTripId ? isPending(`trip.update:${editingTripId}`) : false)} onPress={() => void saveTrip()} style={{ backgroundColor: '#9B83D9', padding: 14, borderRadius: radius.pill, alignItems: 'center', marginTop: 12, opacity: isPending('trip.create') || (editingTripId ? isPending(`trip.update:${editingTripId}`) : false) ? .65 : 1 }}><Text style={{ color: '#fff', fontWeight: '800' }}>{isPending('trip.create') || (editingTripId ? isPending(`trip.update:${editingTripId}`) : false) ? 'Đang lưu...' : editingTripId ? 'Cập nhật' : 'Thêm chuyến đi'}</Text></Pressable>
-        {trips.filter((t) => !t.is_deleted).map((trip) => <Pressable key={trip.id} onPress={() => { setEditingTripId(trip.id); setTripName(trip.name); setTripDescription(trip.description ?? ''); setTripStart(trip.start_date ?? ''); setTripEnd(trip.end_date ?? ''); setTripCurrency(trip.currency); }} style={{ padding: 12, backgroundColor: '#E8DDF8', borderRadius: radius.pill, marginTop: 8 }}><Text style={{ color: colors.primary, fontWeight: '700' }}>{trip.name} · Sửa</Text></Pressable>)}
+        {trips.filter((trip) => !trip.is_deleted).map((trip) => <Pressable
+          key={trip.id}
+          onPress={() => { setEditingTripId(trip.id); setTripName(trip.name); setTripDescription(trip.description ?? ''); setTripStart(trip.start_date ?? ''); setTripEnd(trip.end_date ?? ''); setTripCurrency(trip.currency); }}
+          style={{ padding: spacing.md, backgroundColor: '#E8DDF8', borderRadius: radius.md, marginTop: 8 }}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={{ color: colors.primary, fontWeight: '800', flex: 1 }}>{trip.name}</Text>
+            <Text style={{ color: colors.primary, fontWeight: '700' }}>Sửa</Text>
+          </View>
+          <Text style={{ color: colors.text, marginTop: 6 }}>{trip.description?.trim() || 'Chưa có mô tả'}</Text>
+          <Text style={{ color: colors.textSecondary, marginTop: 6 }}>Thời gian: {formatTripDate(trip.start_date)} – {formatTripDate(trip.end_date)}</Text>
+          <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Tiền tệ: {trip.currency || 'VND'}</Text>
+        </Pressable>)}
       </View>
     </ScrollView>
   );

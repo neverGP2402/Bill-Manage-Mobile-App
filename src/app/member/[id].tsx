@@ -13,7 +13,7 @@ function statusVi(status: 'UNPAID' | 'PAID') {
 
 export default function MemberDebtDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { users, bills, billImages, confirmDetail } = useApp();
+  const { users, bills, billImages, confirmDetail, isPending } = useApp();
   const router = useRouter();
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [payingAll, setPayingAll] = useState(false);
@@ -60,6 +60,22 @@ export default function MemberDebtDetail() {
     ],
   );
 
+  const confirmOne = (detailId: string, remaining: number, billName: string) => Alert.alert(
+    'Xác nhận thanh toán',
+    `Ghi nhận ${formatVnd(remaining)} đã thanh toán cho bill "${billName}" của ${user.name}?`,
+    [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xác nhận',
+        onPress: () => {
+          void confirmDetail(detailId).catch((error) => {
+            Alert.alert('Không thể xác nhận', error instanceof Error ? error.message : 'Lỗi không xác định.');
+          });
+        },
+      },
+    ],
+  );
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: spacing.lg, paddingTop: 54, paddingBottom: 120 }}>
       <Pressable onPress={() => router.back()}><Text style={{ color: colors.primary, fontWeight: '700' }}>← Quay lại</Text></Pressable>
@@ -85,15 +101,24 @@ export default function MemberDebtDetail() {
       </View>
       {debtDetails.length === 0 ? <Text style={{ color: colors.textSecondary, marginTop: 10 }}>Chưa có bill công nợ.</Text> : debtDetails.map(({ bill, detail }) => {
         const paidAt = detail.paid_at ? new Date(detail.paid_at).toLocaleDateString('vi-VN') : new Date(bill.payment_date ?? bill.bill_date).toLocaleDateString('vi-VN');
+        const remaining = detail.amount_due - detail.amount_paid;
+        const paymentPending = isPending(`payment.detail:${detail.id}`);
         return (
-          <Pressable key={detail.id} onPress={() => setSelectedBill(bill)} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
-              <Text numberOfLines={1} ellipsizeMode="tail" style={{ color: colors.text, fontWeight: '800', fontSize: 16, flex: 1 }}>{bill.name}</Text>
-              <Text style={{ color: colors.primary, fontWeight: '800', flexShrink: 0 }}>{formatVnd(detail.amount_due)}</Text>
-            </View>
-            <Text style={{ color: colors.textSecondary, marginTop: 6 }}>Ngày thanh toán: {paidAt}</Text>
-            <Text style={{ color: detail.status === 'PAID' ? '#397A59' : '#A34444', fontWeight: '700', marginTop: 6 }}>{statusVi(detail.status)}</Text>
-          </Pressable>
+          <View key={detail.id} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border }}>
+            <Pressable onPress={() => setSelectedBill(bill)} accessibilityRole="button">
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={{ color: colors.text, fontWeight: '800', fontSize: 16, flex: 1 }}>{bill.name}</Text>
+                <Text style={{ color: colors.primary, fontWeight: '800', flexShrink: 0 }}>{formatVnd(detail.amount_due)}</Text>
+              </View>
+              <Text style={{ color: colors.textSecondary, marginTop: 6 }}>Ngày thanh toán: {paidAt}</Text>
+              <Text style={{ color: detail.status === 'PAID' ? '#397A59' : '#A34444', fontWeight: '700', marginTop: 6 }}>{statusVi(detail.status)}</Text>
+            </Pressable>
+            {remaining > 0 ? <Pressable
+              disabled={payingAll || paymentPending}
+              onPress={() => confirmOne(detail.id, remaining, bill.name)}
+              style={{ backgroundColor: '#C9F1DE', padding: 11, borderRadius: radius.pill, alignItems: 'center', marginTop: 10, opacity: payingAll || paymentPending ? .65 : 1 }}
+            ><Text style={{ color: colors.text, fontWeight: '800' }}>{paymentPending ? 'Đang ghi nhận...' : `Thanh toán khoản này · ${formatVnd(remaining)}`}</Text></Pressable> : null}
+          </View>
         );
       })}
       <Modal visible={!!selectedBill} transparent animationType="fade" onRequestClose={() => setSelectedBill(null)}>

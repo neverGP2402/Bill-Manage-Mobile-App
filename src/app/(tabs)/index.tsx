@@ -76,6 +76,9 @@ export default function Dashboard() {
         ) : filtered.map((bill) => {
           const paidBy = users.find((user) => user.id === bill.paid_by_user_id)?.name ?? 'Không rõ';
           const status = statusFor(bill.details ?? []);
+          const unpaidNames = (bill.details ?? [])
+            .filter((detail) => detail.amount_due > detail.amount_paid)
+            .map((detail) => users.find((user) => user.id === detail.debtor_user_id)?.name ?? 'Không rõ');
           return (
             <Pressable key={bill.id} onPress={() => router.push({ pathname: '/bill/[id]', params: { id: bill.id } })} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border }}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
@@ -83,6 +86,8 @@ export default function Dashboard() {
                 <Text style={{ color: colors.primary, fontWeight: '800', flexShrink: 0 }}>{formatVnd(bill.total_amount)}</Text>
               </View>
               <Text style={{ color: colors.textSecondary, marginTop: 6 }}>{paidBy} ứng tiền</Text>
+              <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Ngày thanh toán: {new Date(bill.payment_date ?? bill.bill_date).toLocaleDateString('vi-VN')}</Text>
+              {unpaidNames.length > 0 ? <Text style={{ color: colors.danger, marginTop: 4 }}>Chưa thanh toán: {unpaidNames.join(', ')}</Text> : null}
               <Text style={{ color: status === 'PAID' ? colors.success : status === 'NO_DEBT' ? colors.success : colors.warning, marginTop: 6, fontWeight: '700' }}>{statusVi(status)}</Text>
             </Pressable>
           );
