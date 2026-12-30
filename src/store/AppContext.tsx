@@ -42,6 +42,7 @@ type ContextValue = {
   updateTrip: (id: string, input: { name: string; description?: string; start_date?: string; end_date?: string; currency?: string }) => Promise<void>;
   createBill: (input: CreateBillInput) => Promise<string>;
   updateBill: (id: string, input: CreateBillInput) => Promise<string>;
+  deleteBillImage: (id: string) => Promise<void>;
   softDeleteBill: (id: string) => Promise<void>;
   restoreBill: (id: string) => Promise<void>;
   confirmDetail: (billDetailId: string) => Promise<void>;
@@ -219,6 +220,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return id;
   }, [bills, loadData, runPending]);
 
+  const deleteBillImage = useCallback(async (id: string) => {
+    await runPending(`billImage.delete:${id}`, async () => {
+      await apiRequest('billImage.delete', { id }, uuid());
+      await loadData();
+    });
+  }, [loadData, runPending]);
+
   const softDeleteBill = useCallback(async (id: string) => {
     await runPending(`bill.delete:${id}`, async () => {
     await apiRequest('bill.softDelete', { id }, uuid());
@@ -249,8 +257,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<ContextValue>(() => ({
     users, trips, bills, paymentHistory, billImages, loading, error, config,
-    isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill,
-  }), [users, trips, bills, paymentHistory, billImages, loading, error, config, isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
+    isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, deleteBillImage, softDeleteBill, restoreBill, confirmDetail, confirmBill,
+  }), [users, trips, bills, paymentHistory, billImages, loading, error, config, isPending, isProcessing, withProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, deleteBillImage, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

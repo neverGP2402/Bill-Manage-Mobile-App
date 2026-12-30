@@ -36,6 +36,12 @@ export default function Dashboard() {
   const total = active.reduce((sum, bill) => sum + bill.total_amount, 0);
   const collected = active.reduce((sum, bill) => sum + (bill.details?.reduce((a, d) => a + d.amount_paid, 0) ?? 0), 0);
   const outstanding = active.reduce((sum, bill) => sum + (bill.details?.reduce((a, d) => a + d.amount_due - d.amount_paid, 0) ?? 0), 0);
+  const summaryCards = [
+    { label: 'Tổng chi phí', value: total, backgroundColor: '#EEE7FF' },
+    { label: 'Đã thu', value: collected, backgroundColor: '#DFF4EA' },
+    { label: 'Còn nợ', value: outstanding, backgroundColor: '#FFE7D6' },
+    { label: 'Số bill', value: active.length, backgroundColor: '#DCEEFF' },
+  ];
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}>
@@ -44,8 +50,8 @@ export default function Dashboard() {
         <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Dữ liệu từ Google Sheets</Text>
         {error ? <Pressable onPress={() => void refresh()} style={{ backgroundColor: '#FFE4E1', padding: 12, borderRadius: radius.md, marginTop: 12 }}><Text style={{ color: colors.danger }}>{error}</Text></Pressable> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg }}>
-          {[['Tổng chi phí', total], ['Đã thu', collected], ['Còn nợ', outstanding], ['Số bill', active.length]].map(([label, value]) => (
-            <View key={String(label)} style={{ width: '48%', backgroundColor: colors.surface, padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border }}>
+          {summaryCards.map(({ label, value, backgroundColor }) => (
+            <View key={label} style={{ width: '48%', backgroundColor, padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border }}>
               <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{label}</Text>
               <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18, marginTop: 6 }}>{typeof value === 'number' && label !== 'Số bill' ? formatVnd(value) : value}</Text>
             </View>
@@ -92,7 +98,7 @@ export default function Dashboard() {
             </Pressable>
           );
         })}
-        <Pressable onPress={() => void refresh()} style={{ alignItems: 'center', padding: 12, backgroundColor: '#E8DDF8', borderRadius: radius.pill, marginHorizontal: 70, marginTop: 18 }}><RefreshCw size={20} color={colors.primary} /><Text style={{ color: colors.primary, marginTop: 4, fontWeight: '700' }}>Làm mới</Text></Pressable>
+        <Pressable onPress={() => void refresh()} style={{ alignItems: 'center', padding: 12, backgroundColor: '#E8DDF8', borderRadius: radius.pill, marginHorizontal: 70, marginTop: 18 }}><RefreshCw size={20} color="#4F367F" /><Text style={{ color: '#4F367F', marginTop: 4, fontWeight: '800' }}>Làm mới</Text></Pressable>
       </View>
     </ScrollView>
   );

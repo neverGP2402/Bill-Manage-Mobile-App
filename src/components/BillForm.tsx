@@ -4,7 +4,7 @@ import { Check } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useApp } from '../store/AppContext';
 import BillImageGallery from './BillImageGallery';
-import { Bill } from '../types';
+import { Bill, BillImage } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { customSplit, equalSplit } from '../utils/split';
 import { AVATAR_SOURCES, DEFAULT_AVATAR } from '../constants/avatars';
@@ -39,7 +39,7 @@ const dateToIso = (date: string) => `${date}T12:00:00.000Z`;
 export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKey }: {
   initialBill?: Bill; onSubmit: (input: BillFormInput, images: BillImageInput[]) => Promise<void>; submitLabel: string; pendingKey: string;
 }) {
-  const { users, trips, billImages, isPending, withProcessing } = useApp();
+  const { users, trips, billImages, isPending, withProcessing, deleteBillImage } = useApp();
   const activeUsers = users.filter((u) => !u.is_deleted);
   const initialParticipants = initialBill
     ? Array.from(new Set((initialBill.details ?? []).map((d) => d.debtor_user_id).concat(initialBill.paid_by_user_id)))
@@ -66,6 +66,22 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
   const totalNumber = parseNumberInput(total);
   const customTotal = useMemo(() => participants.reduce((sum, id) => sum + (allocations[id] ?? 0), 0), [participants, allocations]);
   const existingImages = initialBill ? billImages.filter((image) => image.bill_id === initialBill.id && !image.is_deleted) : [];
+  const confirmDeleteImage = (image: BillImage) => Alert.alert(
+    'Xóa ảnh bill?',
+    `Ảnh "${image.file_name}" sẽ bị ẩn khỏi bill.`,
+    [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa ảnh',
+        style: 'destructive',
+        onPress: () => {
+          void deleteBillImage(image.id).catch((error) => {
+            Alert.alert('Không thể xóa ảnh', error instanceof Error ? error.message : 'Lỗi không xác định.');
+          });
+        },
+      },
+    ],
+  );
   const toggleParticipant = (id: string) => setParticipants((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   const resetForm = () => {
     setName('');
@@ -231,7 +247,12 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
         <Pressable onPress={() => void pickGallery()} style={{ flex: 1, backgroundColor: '#E8DDF8', padding: 12, borderRadius: radius.pill, alignItems: 'center' }}><Text style={{ color: '#6F55A8', fontWeight: '800' }}>Chọn từ thư viện</Text></Pressable>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-        <BillImageGallery images={existingImages} thumbnailSize={72} />
+        <BillImageGallery
+          images={existingImages}
+          thumbnailSize={72}
+          onDelete={initialBill ? confirmDeleteImage : undefined}
+          isDeleting={(imageId) => isPending(`billImage.delete:${imageId}`)}
+        />
         {selectedImages.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ width: 72, height: 72, borderRadius: 12, overflow: 'hidden' }}><Image source={{ uri: asset.uri }} style={{ width: '100%', height: '100%' }} /><Pressable onPress={() => setSelectedImages((prev) => {
           const next = prev.filter((_, i) => i !== index);
           selectedImagesRef.current = next;

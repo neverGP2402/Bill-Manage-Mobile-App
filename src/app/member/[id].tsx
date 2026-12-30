@@ -134,7 +134,7 @@ export default function MemberDebtDetail() {
               {selectedBill.note ? <Text style={{ color: colors.textSecondary, marginTop: 8 }}>{selectedBill.note}</Text> : null}
               {selectedBillImages.length > 0 ? <>
                 <Text style={{ color: colors.text, fontWeight: '800', marginTop: 14, marginBottom: 8 }}>Ảnh bill</Text>
-                <BillImageGallery images={selectedBillImages} thumbnailSize={64} previewable={false} />
+                <BillImageGallery images={selectedBillImages} thumbnailSize={64} />
               </> : null}
               <Text style={{ color: colors.text, fontWeight: '800', marginTop: 14 }}>Thành viên</Text>
               {(selectedBill.details ?? []).map((detail) => {

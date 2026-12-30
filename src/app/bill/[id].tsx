@@ -33,9 +33,9 @@ export default function BillDetail() {
   ]);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: spacing.lg, paddingTop: 54 }}>
-      <Pressable onPress={() => router.back()}><Text style={{ color: colors.primary, fontWeight: '700' }}>← Quay lại</Text></Pressable>
+      <Pressable onPress={() => router.back()}><Text style={{ color: '#4F367F', fontWeight: '800' }}>← Quay lại</Text></Pressable>
       <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800', marginTop: 14 }}>{bill.name}</Text>
-      <Pressable onPress={() => router.push({ pathname: '/bill/edit/[id]', params: { id: bill.id } })} style={{ marginTop: 10, alignSelf: 'flex-start', backgroundColor: '#E8DDF8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill }}><Text style={{ color: colors.primary, fontWeight: '700' }}>Sửa bill</Text></Pressable>
+      <Pressable onPress={() => router.push({ pathname: '/bill/edit/[id]', params: { id: bill.id } })} style={{ marginTop: 10, alignSelf: 'flex-start', backgroundColor: '#E8DDF8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill }}><Text style={{ color: '#4F367F', fontWeight: '800' }}>Sửa bill</Text></Pressable>
       <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{paidBy} ứng tiền</Text>
       <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.lg, borderWidth: 1, borderColor: colors.border }}>
         <Text style={{ color: colors.textSecondary }}>Tổng tiền</Text><Text style={{ color: colors.primary, fontSize: 24, fontWeight: '800' }}>{formatVnd(bill.total_amount)}</Text>
@@ -71,7 +71,7 @@ export default function BillDetail() {
       {paymentHistory.every((p) => p.bill_id !== bill.id) ? <Text style={{ color: colors.textSecondary, marginTop: 8 }}>Chưa có lịch sử thanh toán.</Text> : null}
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
         <Pressable onPress={() => router.back()} style={{ flex: 1, padding: 15, alignItems: 'center', backgroundColor: '#E8DDF8', borderRadius: radius.pill }}>
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>← Quay lại</Text>
+          <Text style={{ color: '#4F367F', fontWeight: '800' }}>← Quay lại</Text>
         </Pressable>
         <Pressable onPress={() => Alert.alert(bill.is_deleted ? 'Khôi phục bill?' : 'Xóa bill?', 'Thao tác này có thể hoàn tác.', [
           { text: 'Hủy', style: 'cancel' }, { text: 'Xác nhận', onPress: () => void (bill.is_deleted ? restoreBill(bill.id) : softDeleteBill(bill.id)) },

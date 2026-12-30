@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.billmanager.travelexpense",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -37,6 +38,17 @@
           "imageWidth": 200
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "482fa506-bfc4-40c5-8234-9a28912c2414"
+      }
+    },
+    "owner": "minhduc2k1"
   }
 }

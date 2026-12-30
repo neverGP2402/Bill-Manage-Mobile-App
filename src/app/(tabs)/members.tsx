@@ -26,7 +26,7 @@ export default function Members() {
       <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800' }}>Thành viên</Text>
       <View style={{ backgroundColor: colors.surface, padding: spacing.md, borderRadius: radius.lg, marginTop: spacing.lg, borderWidth: 1, borderColor: colors.border }}>
         <Text style={{ color: colors.text, fontWeight: '800' }}>Thêm thành viên</Text>
-        <TextInput value={name} onChangeText={setName} placeholder="Tên thành viên" style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 13, marginTop: 10, color: colors.text }} />
+        <TextInput value={name} onChangeText={setName} placeholder="Tên thành viên" placeholderTextColor="#666666" style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 13, marginTop: 10, color: '#000000' }} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>{['#B8A5E8','#A8DCC8','#FFB8A9','#E7B46B','#8FC5E8','#D8A6C9','#A8D8A8','#E6A88F'].map((item) => <Pressable key={item} onPress={() => setColor(item)} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: item, borderWidth: color === item ? 3 : 0, borderColor: colors.text }} />)}</View>
         <Text style={{ color: colors.textSecondary, marginTop: 12 }}>Avatar mặc định</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>{AVATAR_NAMES.map((name) => <Pressable key={name} onPress={() => setAvatar(name)} style={{ width: 48, height: 48, borderRadius: 24, borderWidth: avatar === name ? 3 : 1, borderColor: avatar === name ? colors.primary : colors.border, overflow: 'hidden' }}><Image source={AVATAR_SOURCES[name]} style={{ width: '100%', height: '100%' }} /></Pressable>)}</View>
@@ -53,7 +53,7 @@ export default function Members() {
           <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: user.id } })} style={{ marginTop: 8, padding: 10, alignItems: 'center', backgroundColor: '#E8DDF8', borderRadius: radius.pill }}><Text style={{ color: '#6F55A8', fontWeight: '800' }}>Xem công nợ</Text></Pressable>
           {editingId === user.id ? (
             <View style={{ marginTop: 10 }}>
-              <TextInput value={editName} onChangeText={setEditName} style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 10, color: colors.text }} />
+              <TextInput value={editName} onChangeText={setEditName} placeholderTextColor="#666666" style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 10, color: '#000000' }} />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>{['#B8A5E8','#A8DCC8','#FFB8A9','#E7B46B','#8FC5E8','#D8A6C9','#A8D8A8','#E6A88F'].map((item) => <Pressable key={item} onPress={() => setEditColor(item)} style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: item }} />)}</View>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>{AVATAR_NAMES.map((name) => <Pressable key={name} onPress={() => setEditAvatar(name)} style={{ width: 42, height: 42, borderRadius: 21, borderWidth: editAvatar === name ? 3 : 1, borderColor: editAvatar === name ? colors.primary : colors.border, overflow: 'hidden' }}><Image source={AVATAR_SOURCES[name]} style={{ width: '100%', height: '100%' }} /></Pressable>)}</View>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
