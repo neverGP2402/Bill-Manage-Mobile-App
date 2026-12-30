@@ -12,7 +12,7 @@ function statusVi(status: 'UNPAID' | 'PAID') {
 
 export default function MemberDebtDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { users, bills, paymentHistory } = useApp();
+  const { users, bills } = useApp();
   const router = useRouter();
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const user = users.find((item) => item.id === id);

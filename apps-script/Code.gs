@@ -16,7 +16,7 @@ function doGet(e) {
     const action = e && e.parameter && e.parameter.action ? e.parameter.action : 'app.health';
     const payload = e && e.parameter && e.parameter.payload ? JSON.parse(e.parameter.payload) : {};
     if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
-    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete','billImage.deleteByBill'];
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.uploadAbort','billImage.delete','billImage.deleteByBill'];
     if (writeActions.indexOf(action) >= 0 && !requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
     const data = writeActions.indexOf(action) >= 0
       ? executeWrite(requestId, () => routeAction(action,payload))
@@ -27,6 +27,15 @@ function doGet(e) {
     const message = error.message || 'Lỗi máy chủ Apps Script.';
     return jsonResponse({success:false,data:null,error:{code,message},meta:{requestId,timestamp:new Date().toISOString()}});
   }
+
+}
+
+function cleanupProperties() {
+  const props=PropertiesService.getScriptProperties();
+  const all=props.getProperties();
+  const keys=Object.keys(all).filter(key=>key.indexOf('IMG_')===0 || key.indexOf('IDEMPOTENCY:')===0);
+  keys.forEach(key=>props.deleteProperty(key));
+  return {deleted:keys.length};
 }
 
 function doPost(e) {
@@ -39,7 +48,7 @@ function doPost(e) {
     if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
     if (!action) throw appError('VALIDATION_ERROR','Thiếu action.');
     if (!requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
-    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete','billImage.deleteByBill'];
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.uploadAbort','billImage.delete','billImage.deleteByBill'];
     const data = writeActions.indexOf(action) >= 0 ? executeWrite(requestId, () => routeAction(action,payload)) : routeAction(action,payload);
     return jsonResponse({success:true,data,error:null,meta:{requestId,timestamp:new Date().toISOString()}});
   } catch (error) {
@@ -60,18 +69,10 @@ function appError(code,message) {
 }
 
 function executeWrite(requestId, handler) {
-  const props = PropertiesService.getScriptProperties();
-  const cacheKey = 'IDEMPOTENCY:' + requestId;
-  const cached = props.getProperty(cacheKey);
-  if (cached) return JSON.parse(cached);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const cachedAgain = props.getProperty(cacheKey);
-    if (cachedAgain) return JSON.parse(cachedAgain);
-    const result = handler();
-    props.setProperty(cacheKey, JSON.stringify(result));
-    return result;
+    return handler();
   } finally {
     lock.releaseLock();
   }
@@ -101,6 +102,7 @@ function routeAction(action,payload) {
     case 'billImage.list': return readRows('BillImages').filter(r=>!r.is_deleted);
     case 'billImage.uploadChunk': return uploadBillImageChunk(payload);
     case 'billImage.uploadFinalize': return finalizeBillImageUpload(payload);
+    case 'billImage.uploadAbort': return abortBillImageUpload(payload);
     case 'billImage.delete': return deleteBillImage(payload);
     case 'billImage.deleteByBill': return deleteBillImagesByBill(payload);
     case 'report.summary': return reportSummary();
@@ -333,40 +335,79 @@ function getOrCreateImageFolder() {
   return DriveApp.createFolder('Bill Manager Images');
 }
 
+function getUploadTempRoot(createIfMissing) {
+  const root=DriveApp.getRootFolder();
+  const folders=root.getFoldersByName('Bill Manager Upload Temp');
+  if (folders.hasNext()) return folders.next();
+  return createIfMissing ? root.createFolder('Bill Manager Upload Temp') : null;
+}
+
+function getUploadTempFolder(uploadId,createIfMissing) {
+  const root=getUploadTempRoot(createIfMissing);
+  if (!root) return null;
+  const folders=root.getFoldersByName(uploadId);
+  if (folders.hasNext()) return folders.next();
+  return createIfMissing ? root.createFolder(uploadId) : null;
+}
+
+function clearUploadTempFolder(uploadId) {
+  const folder=getUploadTempFolder(uploadId,false);
+  if (!folder) return false;
+  const files=folder.getFiles();
+  while (files.hasNext()) {
+    const file=files.next();
+    file.setContent('');
+    file.setTrashed(true);
+  }
+  folder.setTrashed(true);
+  return true;
+}
+
 function uploadBillImageChunk(p) {
-  const uploadId=requireText(p.uploadId,'Upload ID');
+  const uploadId=requireUuid(p.uploadId,'Upload ID');
   const chunkIndex=requireNumber(p.chunkIndex,'Chunk index');
   const totalChunks=requireNumber(p.totalChunks,'Total chunks');
   const chunk=requireText(p.chunk,'Chunk');
-  if (chunkIndex<0 || chunkIndex>=totalChunks) throw appError('VALIDATION_ERROR','Chunk index không hợp lệ.');
-  PropertiesService.getScriptProperties().setProperty('IMG_CHUNK:' + uploadId + ':' + chunkIndex,chunk);
-  const props=PropertiesService.getScriptProperties();
-  props.setProperty('IMG_META:' + uploadId,JSON.stringify({fileName:p.fileName,mimeType:p.mimeType,totalChunks}));
-  props.setProperty('IMG_TOTAL:' + uploadId,String(totalChunks));
-  props.setProperty('IMG_FILE:' + uploadId,p.fileName||'');
-  props.setProperty('IMG_MIME:' + uploadId,p.mimeType||'');
+  if (!Number.isInteger(chunkIndex) || !Number.isInteger(totalChunks) || chunkIndex<0 || totalChunks<1 || chunkIndex>=totalChunks) {
+    throw appError('VALIDATION_ERROR','Chunk index không hợp lệ.');
+  }
+  const folder=getUploadTempFolder(uploadId,true);
+  const savedTotal=folder.getDescription();
+  if (savedTotal && Number(savedTotal)!==totalChunks) throw appError('CONFLICT','Số lượng chunk ảnh không khớp.');
+  folder.setDescription(String(totalChunks));
+  const chunkName=String(chunkIndex).padStart(8,'0') + '.txt';
+  const existing=folder.getFilesByName(chunkName);
+  while (existing.hasNext()) {
+    const file=existing.next();
+    file.setContent('');
+    file.setTrashed(true);
+  }
+  folder.createFile(chunkName,chunk,'text/plain');
   return {uploadId,chunkIndex,totalChunks};
 }
 
 function finalizeBillImageUpload(p) {
-  const uploadId=requireText(p.uploadId,'Upload ID');
-  const props=PropertiesService.getScriptProperties();
-  const totalChunks=requireNumber(props.getProperty('IMG_TOTAL:' + uploadId),'Total chunks');
-  const fileName=p.fileName||props.getProperty('IMG_FILE:' + uploadId)||'';
-  const mimeType=p.mimeType||props.getProperty('IMG_MIME:' + uploadId)||'';
+  const uploadId=requireUuid(p.uploadId,'Upload ID');
+  const folder=getUploadTempFolder(uploadId,false);
+  if (!folder) throw appError('VALIDATION_ERROR','Không tìm thấy dữ liệu ảnh tạm.');
+  const totalChunks=requireNumber(folder.getDescription(),'Total chunks');
+  if (!Number.isInteger(totalChunks) || totalChunks<1) throw appError('VALIDATION_ERROR','Thông tin chunk ảnh không hợp lệ.');
+  const fileName=requireText(p.fileName,'Tên file');
+  const mimeType=requireText(p.mimeType,'Mime type');
   const chunks=[];
   for (let i=0;i<totalChunks;i++) {
-    const chunk=props.getProperty('IMG_CHUNK:' + uploadId + ':' + i);
-    if (!chunk) throw appError('VALIDATION_ERROR','Thiếu chunk ảnh.');
-    chunks.push(chunk);
+    const files=folder.getFilesByName(String(i).padStart(8,'0') + '.txt');
+    if (!files.hasNext()) throw appError('VALIDATION_ERROR','Thiếu chunk ảnh.');
+    chunks.push(files.next().getBlob().getDataAsString('UTF-8'));
   }
-  const result=uploadBillImage({billId:p.billId,fileName,mimeType,base64:chunks.join('')});
-  for (let i=0;i<totalChunks;i++) props.deleteProperty('IMG_CHUNK:' + uploadId + ':' + i);
-  props.deleteProperty('IMG_META:' + uploadId);
-  props.deleteProperty('IMG_TOTAL:' + uploadId);
-  props.deleteProperty('IMG_FILE:' + uploadId);
-  props.deleteProperty('IMG_MIME:' + uploadId);
-  return result;
+  const base64=chunks.join('');
+  clearUploadTempFolder(uploadId);
+  return uploadBillImage({billId:p.billId,fileName,mimeType,base64});
+}
+
+function abortBillImageUpload(p) {
+  const uploadId=requireUuid(p.uploadId,'Upload ID');
+  return {uploadId,deleted:clearUploadTempFolder(uploadId)};
 }
 
 function uploadBillImage(p) {

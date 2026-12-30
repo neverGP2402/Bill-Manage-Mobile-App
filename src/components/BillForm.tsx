@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { Check } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useApp } from '../store/AppContext';
 import { Bill } from '../types';
 import { colors, radius, spacing } from '../theme';
@@ -58,6 +57,7 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
   const [note, setNote] = useState(initialBill?.note ?? '');
   const [paymentDate, setPaymentDate] = useState(initialBill?.payment_date?.slice(0,10) ?? todayLocalDate());
   const [selectedImages, setSelectedImages] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const selectedImagesRef = useRef<ImagePicker.ImagePickerAsset[]>([]);
   const [saving, setSaving] = useState(false);
   const defaultsLoaded = useRef(false);
   const submitGuard = useRef(false);
@@ -77,6 +77,7 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
     setNote('');
     setPaymentDate(todayLocalDate());
     setSelectedImages([]);
+    selectedImagesRef.current = [];
   };
   useEffect(() => {
     if (initialBill || defaultsLoaded.current || trips.length === 0 || activeUsers.length === 0) return;
@@ -112,7 +113,7 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
         : allocations;
       await onSubmit({ id: initialBill?.id ?? undefined, trip_id: tripId, name: name.trim(), total_amount: totalNumber,
         paid_by_user_id: paidBy, split_method: splitMethod, note: note.trim() || undefined,
-        bill_date: dateToIso(todayLocalDate()), payment_date: dateToIso(paymentDate), participants, allocations: finalAllocations }, selectedImages.map((asset) => ({
+        bill_date: dateToIso(todayLocalDate()), payment_date: dateToIso(paymentDate), participants, allocations: finalAllocations }, selectedImagesRef.current.map((asset) => ({
           uri: asset.uri,
           fileName: asset.fileName ?? `bill-${Date.now()}.jpg`,
           mimeType: asset.mimeType ?? 'image/jpeg',
@@ -127,39 +128,31 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
     }
   };
   const pickGallery = async () => {
-    const remaining = 5 - existingImages.length - selectedImages.length;
-    if (remaining <= 0) return Alert.alert('Giới hạn ảnh', 'Bill chỉ được tối đa 5 ảnh.');
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) return Alert.alert('Cần quyền truy cập', 'Cho phép truy cập thư viện ảnh.');
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsMultipleSelection: true,
-      selectionLimit: remaining,
+      selectionLimit: 0,
       quality: .7,
       base64: true,
     });
     if (!result.canceled) {
-      const prepared = await Promise.all(result.assets.map(async (asset, index) => {
-        const manipulated = await manipulateAsync(
-          asset.uri,
-          [{ resize: { width: 600 } }],
-          { compress: .35, format: SaveFormat.JPEG, base64: true }
-        );
-        if (!manipulated.base64) throw new Error('Không thể đọc dữ liệu ảnh.');
-        return {
-          ...asset,
-          uri: manipulated.uri,
-          base64: manipulated.base64,
-          fileName: `bill-${Date.now()}-${index}.jpg`,
-          mimeType: 'image/jpeg',
-        };
+      const prepared = result.assets.filter((asset) => asset.base64).map((asset, index) => ({
+        ...asset,
+        fileName: asset.fileName ?? `bill-${Date.now()}-${index}.jpg`,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+        base64: asset.base64 ?? '',
       }));
-      setSelectedImages((prev) => [...prev, ...prepared].slice(0, 5 - existingImages.length));
+      if (prepared.length === 0) throw new Error('Không thể đọc dữ liệu ảnh.');
+      setSelectedImages((prev) => {
+        const next = [...prev, ...prepared];
+        selectedImagesRef.current = next;
+        return next;
+      });
     }
   };
   const takePhoto = async () => {
-    const remaining = 5 - existingImages.length - selectedImages.length;
-    if (remaining <= 0) return Alert.alert('Giới hạn ảnh', 'Bill chỉ được tối đa 5 ảnh.');
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) return Alert.alert('Cần quyền camera', 'Cho phép truy cập camera.');
     const result = await ImagePicker.launchCameraAsync({
@@ -169,19 +162,18 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
     });
     if (!result.canceled) {
       const asset = result.assets[0];
-      const manipulated = await manipulateAsync(
-        asset.uri,
-        [{ resize: { width: 600 } }],
-        { compress: .35, format: SaveFormat.JPEG, base64: true }
-      );
-      if (!manipulated.base64) throw new Error('Không thể đọc dữ liệu ảnh.');
-      setSelectedImages((prev) => [...prev, {
+      if (!asset.base64) throw new Error('Không thể đọc dữ liệu ảnh.');
+      setSelectedImages((prev) => {
+        const next = [...prev, {
         ...asset,
-        uri: manipulated.uri,
-        base64: manipulated.base64,
+        uri: asset.uri,
+        base64: asset.base64,
         fileName: `bill-${Date.now()}.jpg`,
         mimeType: 'image/jpeg',
-      }].slice(0, 5 - existingImages.length));
+        }].slice(0, 5 - existingImages.length);
+        selectedImagesRef.current = next;
+        return next;
+      });
     }
   };
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={0}>
@@ -232,14 +224,18 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       return <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}><Text style={{ width: 90, color: colors.text }}>{user?.name}</Text><TextInput keyboardType="number-pad" value={allocations[id]?.toString() ?? ''} onChangeText={(v) => setAllocations((p) => ({ ...p, [id]: Number(v) || 0 }))} style={[input, { flex: 1 }]} /></View>;
     })}</Field> : null}
     <Field label="Ghi chú"><TextInput value={note} onChangeText={setNote} onFocus={() => requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }))} multiline style={[input, { height: 90 }]} /></Field>
-    <Field label="Ảnh bill (tối đa 5)">
+    <Field label="Ảnh bill">
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Pressable onPress={() => void takePhoto()} style={{ flex: 1, backgroundColor: '#C9F1DE', padding: 12, borderRadius: radius.pill, alignItems: 'center' }}><Text style={{ color: '#397A59', fontWeight: '800' }}>Chụp ảnh</Text></Pressable>
         <Pressable onPress={() => void pickGallery()} style={{ flex: 1, backgroundColor: '#E8DDF8', padding: 12, borderRadius: radius.pill, alignItems: 'center' }}><Text style={{ color: '#6F55A8', fontWeight: '800' }}>Chọn từ thư viện</Text></Pressable>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
         {existingImages.map((image) => <Image key={image.id} source={{ uri: image.image_url }} style={{ width: 72, height: 72, borderRadius: 12 }} />)}
-        {selectedImages.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ width: 72, height: 72, borderRadius: 12, overflow: 'hidden' }}><Image source={{ uri: asset.uri }} style={{ width: '100%', height: '100%' }} /><Pressable onPress={() => setSelectedImages((prev) => prev.filter((_, i) => i !== index))} style={{ position: 'absolute', right: 3, top: 3, backgroundColor: '#A34444', width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>×</Text></Pressable></View>)}
+        {selectedImages.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ width: 72, height: 72, borderRadius: 12, overflow: 'hidden' }}><Image source={{ uri: asset.uri }} style={{ width: '100%', height: '100%' }} /><Pressable onPress={() => setSelectedImages((prev) => {
+          const next = prev.filter((_, i) => i !== index);
+          selectedImagesRef.current = next;
+          return next;
+        })} style={{ position: 'absolute', right: 3, top: 3, backgroundColor: '#A34444', width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>×</Text></Pressable></View>)}
       </View>
     </Field>
   </ScrollView>

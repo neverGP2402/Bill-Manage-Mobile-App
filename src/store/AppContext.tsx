@@ -62,14 +62,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pendingPromiseRef = React.useRef(new Map<string, Promise<unknown>>());
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
 
-  const runPending = useCallback((key: string, task: object) => {
+  const runPending = useCallback(async (key: string, task: PendingTask) => {
     const existing = pendingPromiseRef.current.get(key);
     if (existing) return existing;
     if (pendingRef.current.size > 0) return Promise.reject(new Error('Đang xử lý dữ liệu khác.'));
     pendingRef.current.add(key);
     setPendingKeys(new Set(pendingRef.current));
-    const taskFn = task as PendingTask;
-    const promise = taskFn().finally(() => {
+    const promise = Promise.resolve().then(task).finally(() => {
       pendingRef.current.delete(key);
       pendingPromiseRef.current.delete(key);
       setPendingKeys(new Set(pendingRef.current));

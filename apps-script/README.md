@@ -26,6 +26,13 @@ Response:
 {"success":true,"data":{},"error":null,"meta":{"requestId":"uuid","timestamp":"ISO"}}
 ```
 
+## Upload ảnh bill
+
+- App gửi ảnh thành các chunk POST 32 KiB; dữ liệu tạm được lưu trong thư mục Drive `Bill Manager Upload Temp`, không dùng `PropertiesService`.
+- Khi finalize thành công, app ghép các chunk thành ảnh trong `Bill Manager Images` rồi dọn dữ liệu tạm. Nếu upload lỗi, app gọi action hủy để dọn chunk.
+- Không đặt giới hạn kích thước ảnh trong app, nhưng dung lượng Drive, thời gian chạy và hạn mức dịch vụ của Google vẫn áp dụng.
+- Sau khi sửa `Code.gs`, cần cập nhật Web app deployment sang version mới; nếu không, endpoint vẫn chạy mã cũ.
+
 ## Actions
 
 - `app.health`
@@ -34,6 +41,7 @@ Response:
 - `category.list`
 - `bill.list/get/create/update/softDelete/restore`
 - `payment.confirmDetail/confirmBill/history`
+- `billImage.list/uploadChunk/uploadFinalize/uploadAbort/delete/deleteByBill`
 - `report.summary/expenses`
 
 ## Bảo mật

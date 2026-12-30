@@ -36,10 +36,14 @@ export default function CustomAlertHost() {
     button.onPress?.();
   };
 
+  const isError = /lỗi|không thể|thiếu|kích thước|quá lớn|failed|error|http|414|413|uri too long|request-uri/i.test(`${state?.title ?? ''} ${state?.message ?? ''}`);
+
   return (
     <Modal visible={!!state} transparent statusBarTranslucent animationType="fade" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: 'rgba(57,53,66,.42)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-        <View style={{ backgroundColor: colors.surface, borderRadius: 24, width: '100%', maxWidth: 380, padding: 24 }}>
+        <View style={{ backgroundColor: colors.surface, borderRadius: 24, width: '100%', maxWidth: 380, padding: 24, overflow: 'hidden' }}>
+          {isError ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 6, backgroundColor: '#D98282' }} /> : null}
+          {isError ? <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: '#F5D0D0', alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}><Text style={{ color: '#A34444', fontSize: 28, fontWeight: '900' }}>!</Text></View> : null}
           <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' }}>{state?.title}</Text>
           {state?.message ? <Text style={{ color: colors.textSecondary, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 10 }}>{state.message}</Text> : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 22 }}>

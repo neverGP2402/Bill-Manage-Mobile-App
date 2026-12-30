@@ -3,6 +3,7 @@ import { AppConfig } from '../types';
 import { uuid } from '../utils/money';
 
 const CONFIG_KEY = '@travel-expense/config';
+const REQUEST_TIMEOUT_MS = 60_000;
 const DEFAULT_CONFIG: AppConfig = {
   webAppUrl: 'https://script.google.com/macros/s/AKfycbwo2IJNHxm-ijeScvyTZSC7G2ej4txnZoJX1wUnp8jlEEA2mCNqDkrxU1n48gWs6Vq6Cw/exec',
   spreadsheetId: '1jyf5nyL_7WYyNbOod2vdBkxQcIIa0cYaj9o0Bf3a6eA',
@@ -35,22 +36,34 @@ export async function apiRequest<T>(action: string, payload: unknown = {}, reque
   const getActions = new Set([
     'app.health','trip.list','trip.create','trip.update',
     'user.list','user.create','user.update','user.softDelete','user.restore',
-    'bill.list','bill.get','bill.create','bill.update','bill.softDelete','bill.restore','billImage.list','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete','billImage.deleteByBill',
+    'bill.list','bill.get','bill.create','bill.update','bill.softDelete','bill.restore','billImage.list','billImage.uploadFinalize','billImage.delete','billImage.deleteByBill',
     'payment.confirmDetail','payment.confirmBill','payment.history',
     'report.summary','report.expenses',
   ]);
   const finalRequestId = requestId ?? uuid();
-  const response = await fetch(getActions.has(action)
-    ? `${config.webAppUrl}?action=${encodeURIComponent(action)}&requestId=${encodeURIComponent(finalRequestId)}&payload=${encodeURIComponent(JSON.stringify(payload))}`
-    : config.webAppUrl, {
-    method: getActions.has(action) ? 'GET' : 'POST',
-    headers: getActions.has(action) ? undefined : { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: getActions.has(action) ? undefined : JSON.stringify({ action, requestId: finalRequestId, payload }),
-    redirect: 'follow',
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const json = await response.json();
-  if (!json.success) throw new Error(json.error?.message ?? 'Apps Script trả lỗi.');
-  return json.data as T;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(getActions.has(action)
+      ? `${config.webAppUrl}?action=${encodeURIComponent(action)}&requestId=${encodeURIComponent(finalRequestId)}&payload=${encodeURIComponent(JSON.stringify(payload))}`
+      : config.webAppUrl, {
+      method: getActions.has(action) ? 'GET' : 'POST',
+      headers: getActions.has(action) ? undefined : { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: getActions.has(action) ? undefined : JSON.stringify({ action, requestId: finalRequestId, payload }),
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const json = await response.json();
+    if (!json.success) throw new Error(json.error?.message ?? 'Apps Script trả lỗi.');
+    return json.data as T;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Kết nối quá thời gian chờ. Vui lòng kiểm tra mạng và thử lại.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
