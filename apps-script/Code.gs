@@ -350,9 +350,7 @@ function getUploadTempFolder(uploadId,createIfMissing) {
   return createIfMissing ? root.createFolder(uploadId) : null;
 }
 
-function clearUploadTempFolder(uploadId) {
-  const folder=getUploadTempFolder(uploadId,false);
-  if (!folder) return false;
+function clearUploadFolder(folder) {
   const files=folder.getFiles();
   while (files.hasNext()) {
     const file=files.next();
@@ -363,6 +361,27 @@ function clearUploadTempFolder(uploadId) {
   return true;
 }
 
+function clearUploadTempFolder(uploadId) {
+  const folder=getUploadTempFolder(uploadId,false);
+  return folder ? clearUploadFolder(folder) : false;
+}
+
+function cleanupStaleUploadFolders() {
+  const root=getUploadTempRoot(false);
+  if (!root) return 0;
+  const cutoff=Date.now()-24*60*60*1000;
+  const folders=root.getFolders();
+  let deleted=0;
+  while (folders.hasNext()) {
+    const folder=folders.next();
+    if (folder.getDateCreated().getTime()<cutoff) {
+      clearUploadFolder(folder);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
 function uploadBillImageChunk(p) {
   const uploadId=requireUuid(p.uploadId,'Upload ID');
   const chunkIndex=requireNumber(p.chunkIndex,'Chunk index');
@@ -371,6 +390,7 @@ function uploadBillImageChunk(p) {
   if (!Number.isInteger(chunkIndex) || !Number.isInteger(totalChunks) || chunkIndex<0 || totalChunks<1 || chunkIndex>=totalChunks) {
     throw appError('VALIDATION_ERROR','Chunk index không hợp lệ.');
   }
+  if (chunkIndex===0) cleanupStaleUploadFolders();
   const folder=getUploadTempFolder(uploadId,true);
   const savedTotal=folder.getDescription();
   if (savedTotal && Number(savedTotal)!==totalChunks) throw appError('CONFLICT','Số lượng chunk ảnh không khớp.');
@@ -412,7 +432,6 @@ function abortBillImageUpload(p) {
 
 function uploadBillImage(p) {
   const billId=requireUuid(p.billId,'Bill ID');
-  findRow('Bills',billId);
   const fileName=requireText(p.fileName,'Tên file');
   const mimeType=requireText(p.mimeType,'Mime type');
   const base64=requireText(p.base64,'Base64');

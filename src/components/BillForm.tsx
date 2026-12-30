@@ -3,6 +3,7 @@ import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Te
 import { Check } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useApp } from '../store/AppContext';
+import BillImageGallery from './BillImageGallery';
 import { Bill } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { customSplit, equalSplit } from '../utils/split';
@@ -230,7 +231,7 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
         <Pressable onPress={() => void pickGallery()} style={{ flex: 1, backgroundColor: '#E8DDF8', padding: 12, borderRadius: radius.pill, alignItems: 'center' }}><Text style={{ color: '#6F55A8', fontWeight: '800' }}>Chọn từ thư viện</Text></Pressable>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-        {existingImages.map((image) => <Image key={image.id} source={{ uri: image.image_url }} style={{ width: 72, height: 72, borderRadius: 12 }} />)}
+        <BillImageGallery images={existingImages} thumbnailSize={72} />
         {selectedImages.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ width: 72, height: 72, borderRadius: 12, overflow: 'hidden' }}><Image source={{ uri: asset.uri }} style={{ width: '100%', height: '100%' }} /><Pressable onPress={() => setSelectedImages((prev) => {
           const next = prev.filter((_, i) => i !== index);
           selectedImagesRef.current = next;

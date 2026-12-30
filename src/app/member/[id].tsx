@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useApp } from '../../store/AppContext';
+import BillImageGallery from '../../components/BillImageGallery';
 import { colors, radius, spacing } from '../../theme';
 import { formatVnd } from '../../utils/money';
 import { Bill } from '../../types';
@@ -12,10 +13,14 @@ function statusVi(status: 'UNPAID' | 'PAID') {
 
 export default function MemberDebtDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { users, bills } = useApp();
+  const { users, bills, billImages, confirmDetail } = useApp();
   const router = useRouter();
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
+  const [payingAll, setPayingAll] = useState(false);
   const user = users.find((item) => item.id === id);
+  const selectedBillImages = selectedBill
+    ? billImages.filter((image) => image.bill_id === selectedBill.id && !image.is_deleted)
+    : [];
   const debtDetails = bills.flatMap((bill) =>
     (bill.details ?? [])
       .filter((detail) => detail.debtor_user_id === id && !bill.is_deleted)
@@ -26,6 +31,34 @@ export default function MemberDebtDetail() {
 
   const totalDue = debtDetails.reduce((sum, item) => sum + item.detail.amount_due - item.detail.amount_paid, 0);
   const totalPaid = debtDetails.reduce((sum, item) => sum + item.detail.amount_paid, 0);
+  const unpaidDebtDetails = debtDetails.filter(({ detail }) => detail.amount_due > detail.amount_paid);
+
+  const payAll = async () => {
+    if (payingAll) return;
+    setPayingAll(true);
+    let paidCount = 0;
+    try {
+      for (const { detail } of unpaidDebtDetails) {
+        await confirmDetail(detail.id);
+        paidCount += 1;
+      }
+      Alert.alert('Thành công', `Đã ghi nhận thanh toán ${formatVnd(totalDue)} cho ${user.name}.`);
+    } catch (error) {
+      const progress = paidCount > 0 ? `${paidCount} khoản đã được ghi nhận trước khi xảy ra lỗi.\n` : '';
+      Alert.alert('Thanh toán chưa hoàn tất', `${progress}${error instanceof Error ? error.message : 'Lỗi không xác định.'}`);
+    } finally {
+      setPayingAll(false);
+    }
+  };
+
+  const confirmPayAll = () => Alert.alert(
+    'Thanh toán tất cả?',
+    `Ghi nhận đã thanh toán tổng ${formatVnd(totalDue)} cho ${user.name}?`,
+    [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Xác nhận', onPress: () => { void payAll(); } },
+    ],
+  );
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: spacing.lg, paddingTop: 54, paddingBottom: 120 }}>
@@ -42,7 +75,14 @@ export default function MemberDebtDetail() {
           <Text style={{ color: '#A34444', fontWeight: '800', fontSize: 18, marginTop: 6 }}>{formatVnd(totalDue)}</Text>
         </View>
       </View>
-      <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18, marginTop: spacing.lg }}>Bill liên quan</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: spacing.lg }}>
+        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18, flex: 1 }}>Bill liên quan</Text>
+        {unpaidDebtDetails.length > 0 ? <Pressable
+          disabled={payingAll}
+          onPress={confirmPayAll}
+          style={{ backgroundColor: '#9B83D9', paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.pill, opacity: payingAll ? .65 : 1 }}
+        ><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>{payingAll ? 'Đang thanh toán...' : 'Thanh toán tất cả'}</Text></Pressable> : null}
+      </View>
       {debtDetails.length === 0 ? <Text style={{ color: colors.textSecondary, marginTop: 10 }}>Chưa có bill công nợ.</Text> : debtDetails.map(({ bill, detail }) => {
         const paidAt = detail.paid_at ? new Date(detail.paid_at).toLocaleDateString('vi-VN') : new Date(bill.payment_date ?? bill.bill_date).toLocaleDateString('vi-VN');
         return (
@@ -58,7 +98,8 @@ export default function MemberDebtDetail() {
       })}
       <Modal visible={!!selectedBill} transparent animationType="fade" onRequestClose={() => setSelectedBill(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(57,53,66,.42)', justifyContent: 'center', padding: 24 }}>
-          <View style={{ backgroundColor: colors.surface, borderRadius: 24, padding: spacing.lg }}>
+          <View style={{ backgroundColor: colors.surface, borderRadius: 24, maxHeight: '85%' }}>
+            <ScrollView contentContainerStyle={{ padding: spacing.lg }} showsVerticalScrollIndicator={false}>
             <Text style={{ color: colors.text, fontSize: 20, fontWeight: '800' }}>{selectedBill?.name}</Text>
             {selectedBill ? <>
               <Text style={{ color: colors.textSecondary, marginTop: 8 }}>Người ứng tiền: {users.find((item) => item.id === selectedBill.paid_by_user_id)?.name ?? 'Không rõ'}</Text>
@@ -66,6 +107,10 @@ export default function MemberDebtDetail() {
               <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Ngày thanh toán: {new Date(selectedBill.payment_date ?? selectedBill.bill_date).toLocaleDateString('vi-VN')}</Text>
               <Text style={{ color: colors.primary, fontWeight: '800', fontSize: 20, marginTop: 10 }}>{formatVnd(selectedBill.total_amount)}</Text>
               {selectedBill.note ? <Text style={{ color: colors.textSecondary, marginTop: 8 }}>{selectedBill.note}</Text> : null}
+              {selectedBillImages.length > 0 ? <>
+                <Text style={{ color: colors.text, fontWeight: '800', marginTop: 14, marginBottom: 8 }}>Ảnh bill</Text>
+                <BillImageGallery images={selectedBillImages} thumbnailSize={64} previewable={false} />
+              </> : null}
               <Text style={{ color: colors.text, fontWeight: '800', marginTop: 14 }}>Thành viên</Text>
               {(selectedBill.details ?? []).map((detail) => {
                 const debtor = users.find((item) => item.id === detail.debtor_user_id)?.name ?? 'Không rõ';
@@ -76,6 +121,7 @@ export default function MemberDebtDetail() {
               })}
             </> : null}
             <Pressable onPress={() => setSelectedBill(null)} style={{ backgroundColor: '#9B83D9', padding: 13, borderRadius: radius.pill, alignItems: 'center', marginTop: 18 }}><Text style={{ color: '#FFFFFF', fontWeight: '800' }}>Đóng</Text></Pressable>
+            </ScrollView>
           </View>
         </View>
       </Modal>

@@ -1,13 +1,14 @@
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useApp } from '../../store/AppContext';
+import BillImageGallery from '../../components/BillImageGallery';
 import { colors, radius, spacing } from '../../theme';
 import { formatVnd } from '../../utils/money';
 import { billStatus } from '../../utils/split';
 
 export default function BillDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { bills, users, paymentHistory, confirmDetail, confirmBill, softDeleteBill, restoreBill, isPending } = useApp();
+  const { bills, users, billImages, paymentHistory, confirmDetail, confirmBill, softDeleteBill, restoreBill, isPending } = useApp();
   const router = useRouter();
   const bill = bills.find((item) => item.id === id);
   if (!bill) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 24, paddingTop: 54 }}><Text style={{ color: colors.text }}>Không tìm thấy bill.</Text></View>;
@@ -15,6 +16,7 @@ export default function BillDetail() {
   const status = billStatus(bill.details ?? []);
   const outstanding = bill.details?.reduce((sum, detail) => sum + detail.amount_due - detail.amount_paid, 0) ?? 0;
   const collected = bill.details?.reduce((sum, detail) => sum + detail.amount_paid, 0) ?? 0;
+  const images = billImages.filter((image) => image.bill_id === bill.id && !image.is_deleted);
   const confirmOne = (detailId: string) => Alert.alert('Xác nhận thanh toán', 'Ghi nhận đã thanh toán đủ phần còn nợ?', [
     { text: 'Hủy', style: 'cancel' }, { text: 'Xác nhận', onPress: () => void confirmDetail(detailId) },
   ]);
@@ -33,6 +35,10 @@ export default function BillDetail() {
         <Text style={{ color: status === 'PAID' ? colors.success : colors.warning, marginTop: 12, fontWeight: '800' }}>{status}</Text>
         {bill.note ? <Text style={{ color: colors.textSecondary, marginTop: 12 }}>{bill.note}</Text> : null}
       </View>
+      {images.length > 0 ? <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.md, borderWidth: 1, borderColor: colors.border }}>
+        <Text style={{ color: colors.text, fontWeight: '800', marginBottom: 10 }}>Ảnh bill ({images.length})</Text>
+        <BillImageGallery images={images} />
+      </View> : null}
       <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18, marginTop: spacing.lg }}>Phân bổ và công nợ</Text>
       {(bill.details ?? []).map((detail) => {
         const debtor = users.find((user) => user.id === detail.debtor_user_id)?.name ?? 'Không rõ';
@@ -55,9 +61,9 @@ export default function BillDetail() {
         </View>;
       })}
       {paymentHistory.every((p) => p.bill_id !== bill.id) ? <Text style={{ color: colors.textSecondary, marginTop: 8 }}>Chưa có lịch sử thanh toán.</Text> : null}
-      <Pressable onPress={() => Alert.alert(bill.is_deleted ? 'Khôi phục bill?' : 'Xóa mềm bill?', 'Thao tác này có thể hoàn tác.', [
+      <Pressable onPress={() => Alert.alert(bill.is_deleted ? 'Khôi phục bill?' : 'Xóa bill?', 'Thao tác này có thể hoàn tác.', [
         { text: 'Hủy', style: 'cancel' }, { text: 'Xác nhận', onPress: () => void (bill.is_deleted ? restoreBill(bill.id) : softDeleteBill(bill.id)) },
-      ])} disabled={isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`)} style={{ padding: 15, alignItems: 'center', marginTop: 10, backgroundColor: bill.is_deleted ? '#C9F1DE' : '#F5D0D0', borderRadius: radius.pill, opacity: isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? .65 : 1 }}><Text style={{ color: bill.is_deleted ? '#397A59' : '#A34444', fontWeight: '700' }}>{isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? 'Đang xử lý...' : bill.is_deleted ? 'Khôi phục bill' : 'Xóa mềm bill'}</Text></Pressable>
+      ])} disabled={isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`)} style={{ padding: 15, alignItems: 'center', marginTop: 10, backgroundColor: bill.is_deleted ? '#C9F1DE' : '#F5D0D0', borderRadius: radius.pill, opacity: isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? .65 : 1 }}><Text style={{ color: bill.is_deleted ? '#397A59' : '#A34444', fontWeight: '700' }}>{isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? 'Đang xử lý...' : bill.is_deleted ? 'Khôi phục bill' : 'Xóa bill'}</Text></Pressable>
     </ScrollView>
   );
 }
