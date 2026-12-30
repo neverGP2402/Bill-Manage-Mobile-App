@@ -32,6 +32,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="bill/[id]" />
           <Stack.Screen name="bill/edit/[id]" />
+          <Stack.Screen name="member/[id]" />
         </Stack>
       </AppProvider>
     </QueryClientProvider>

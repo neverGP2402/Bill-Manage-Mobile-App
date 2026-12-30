@@ -3,6 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import BillForm, { BillFormInput, BillImageInput } from '../../../components/BillForm';
 import { useApp } from '../../../store/AppContext';
 import { uploadBillImage } from '../../../services/billImages';
+import { apiRequest } from '../../../services/api';
+import { uuid } from '../../../utils/money';
 
 export default function EditBill() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -11,9 +13,16 @@ export default function EditBill() {
   const bill = bills.find((b) => b.id === id);
   if (!bill) return null;
   const submit = async (input: BillFormInput, images: BillImageInput[]) => {
-    const billId = await updateBill(bill.id, input);
+    const uploadedIds: string[] = [];
     for (const image of images) {
-      await uploadBillImage(billId, image);
+      const uploaded = await uploadBillImage(bill.id, image);
+      uploadedIds.push(uploaded.id);
+    }
+    try {
+      await updateBill(bill.id, input);
+    } catch (e) {
+      for (const imageId of uploadedIds) await apiRequest('billImage.delete', { id: imageId }, uuid());
+      throw e;
     }
     Alert.alert('Thành công', 'Đã cập nhật bill.');
     router.replace({ pathname: '/bill/[id]', params: { id: bill.id } });

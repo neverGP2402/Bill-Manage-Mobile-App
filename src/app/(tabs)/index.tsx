@@ -83,7 +83,6 @@ export default function Dashboard() {
                 <Text style={{ color: colors.primary, fontWeight: '800', flexShrink: 0 }}>{formatVnd(bill.total_amount)}</Text>
               </View>
               <Text style={{ color: colors.textSecondary, marginTop: 6 }}>{paidBy} ứng tiền</Text>
-              <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Ngày bill: {new Date(bill.bill_date).toLocaleDateString('vi-VN')}</Text>
               <Text style={{ color: status === 'PAID' ? colors.success : status === 'NO_DEBT' ? colors.success : colors.warning, marginTop: 6, fontWeight: '700' }}>{statusVi(status)}</Text>
             </Pressable>
           );

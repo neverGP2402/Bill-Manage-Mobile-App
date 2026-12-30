@@ -35,7 +35,7 @@ export async function apiRequest<T>(action: string, payload: unknown = {}, reque
   const getActions = new Set([
     'app.health','trip.list','trip.create','trip.update',
     'user.list','user.create','user.update','user.softDelete','user.restore',
-    'bill.list','bill.get','bill.create','bill.update','bill.softDelete','bill.restore','billImage.list','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete',
+    'bill.list','bill.get','bill.create','bill.update','bill.softDelete','bill.restore','billImage.list','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete','billImage.deleteByBill',
     'payment.confirmDetail','payment.confirmBill','payment.history',
     'report.summary','report.expenses',
   ]);

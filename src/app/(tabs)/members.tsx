@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useApp } from '../../store/AppContext';
 import { colors, radius, spacing } from '../../theme';
 import { formatVnd } from '../../utils/money';
 import { AVATAR_NAMES, AVATAR_SOURCES, DEFAULT_AVATAR } from '../../constants/avatars';
 
 export default function Members() {
+  const router = useRouter();
   const { users, bills, createUser, updateUser, softDeleteUser, restoreUser, isPending } = useApp();
   const [name, setName] = useState('');
   const [color, setColor] = useState('#B8A5E8');
@@ -48,6 +50,7 @@ export default function Members() {
             <Text style={{ color: due > 0 ? '#A34444' : colors.warning, fontWeight: '700' }}>Còn nợ {formatVnd(due)}</Text>
           </View>
           <Text style={{ color: user.is_deleted ? colors.danger : colors.success, marginTop: 6, fontWeight: '700' }}>{user.is_deleted ? 'Đã xóa mềm' : 'Đang hoạt động'}</Text>
+          <Pressable onPress={() => router.push({ pathname: '/member/[id]', params: { id: user.id } })} style={{ marginTop: 8, padding: 10, alignItems: 'center', backgroundColor: '#E8DDF8', borderRadius: radius.pill }}><Text style={{ color: '#6F55A8', fontWeight: '800' }}>Xem công nợ</Text></Pressable>
           {editingId === user.id ? (
             <View style={{ marginTop: 10 }}>
               <TextInput value={editName} onChangeText={setEditName} style={{ backgroundColor: colors.background, borderRadius: radius.md, padding: 10, color: colors.text }} />

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { Check } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useApp } from '../store/AppContext';
 import { Bill } from '../types';
 import { colors, radius, spacing } from '../theme';
@@ -9,9 +10,10 @@ import { customSplit, equalSplit } from '../utils/split';
 import { AVATAR_SOURCES, DEFAULT_AVATAR } from '../constants/avatars';
 
 export type BillFormInput = {
+  id?: string;
   trip_id: string; name: string; total_amount: number;
   paid_by_user_id: string; split_method: 'EQUAL' | 'CUSTOM'; note?: string;
-  bill_date: string; payment_date: string; participants: string[]; allocations?: Record<string, number>;
+  bill_date?: string; payment_date?: string; participants: string[]; allocations?: Record<string, number>;
 };
 
 export type BillImageInput = {
@@ -54,7 +56,6 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
   const [participants, setParticipants] = useState<string[]>(initialParticipants);
   const [allocations, setAllocations] = useState<Record<string, number>>(initialAllocations);
   const [note, setNote] = useState(initialBill?.note ?? '');
-  const [billDate, setBillDate] = useState(initialBill?.bill_date?.slice(0,10) ?? todayLocalDate());
   const [paymentDate, setPaymentDate] = useState(initialBill?.payment_date?.slice(0,10) ?? todayLocalDate());
   const [selectedImages, setSelectedImages] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [saving, setSaving] = useState(false);
@@ -74,7 +75,6 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
     setParticipants(activeUsers.map((user) => user.id));
     setAllocations({});
     setNote('');
-    setBillDate(todayLocalDate());
     setPaymentDate(todayLocalDate());
     setSelectedImages([]);
   };
@@ -92,7 +92,6 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       totalNumber <= 0 ? 'Tổng tiền' : '',
       !tripId ? 'Chuyến đi' : '',
       !paidBy ? 'Người ứng tiền' : '',
-      !/^\d{4}-\d{2}-\d{2}$/.test(billDate) ? 'Ngày bill' : '',
       !/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) ? 'Ngày thanh toán' : '',
       participants.length === 0 ? 'Thành viên tham gia' : '',
     ].filter(Boolean);
@@ -111,9 +110,9 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       const finalAllocations = splitMethod === 'EQUAL'
         ? Object.fromEntries(equalSplit(totalNumber, participants).map((x) => [x.userId, x.amount]))
         : allocations;
-      await onSubmit({ trip_id: tripId, name: name.trim(), total_amount: totalNumber,
+      await onSubmit({ id: initialBill?.id ?? undefined, trip_id: tripId, name: name.trim(), total_amount: totalNumber,
         paid_by_user_id: paidBy, split_method: splitMethod, note: note.trim() || undefined,
-        bill_date: dateToIso(billDate), payment_date: dateToIso(paymentDate), participants, allocations: finalAllocations }, selectedImages.map((asset) => ({
+        bill_date: dateToIso(todayLocalDate()), payment_date: dateToIso(paymentDate), participants, allocations: finalAllocations }, selectedImages.map((asset) => ({
           uri: asset.uri,
           fileName: asset.fileName ?? `bill-${Date.now()}.jpg`,
           mimeType: asset.mimeType ?? 'image/jpeg',
@@ -139,7 +138,24 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       quality: .7,
       base64: true,
     });
-    if (!result.canceled) setSelectedImages((prev) => [...prev, ...result.assets].slice(0, 5 - existingImages.length));
+    if (!result.canceled) {
+      const prepared = await Promise.all(result.assets.map(async (asset, index) => {
+        const manipulated = await manipulateAsync(
+          asset.uri,
+          [{ resize: { width: 600 } }],
+          { compress: .35, format: SaveFormat.JPEG, base64: true }
+        );
+        if (!manipulated.base64) throw new Error('Không thể đọc dữ liệu ảnh.');
+        return {
+          ...asset,
+          uri: manipulated.uri,
+          base64: manipulated.base64,
+          fileName: `bill-${Date.now()}-${index}.jpg`,
+          mimeType: 'image/jpeg',
+        };
+      }));
+      setSelectedImages((prev) => [...prev, ...prepared].slice(0, 5 - existingImages.length));
+    }
   };
   const takePhoto = async () => {
     const remaining = 5 - existingImages.length - selectedImages.length;
@@ -151,16 +167,32 @@ export default function BillForm({ initialBill, onSubmit, submitLabel, pendingKe
       quality: .7,
       base64: true,
     });
-    if (!result.canceled) setSelectedImages((prev) => [...prev, result.assets[0]].slice(0, 5 - existingImages.length));
+    if (!result.canceled) {
+      const asset = result.assets[0];
+      const manipulated = await manipulateAsync(
+        asset.uri,
+        [{ resize: { width: 600 } }],
+        { compress: .35, format: SaveFormat.JPEG, base64: true }
+      );
+      if (!manipulated.base64) throw new Error('Không thể đọc dữ liệu ảnh.');
+      setSelectedImages((prev) => [...prev, {
+        ...asset,
+        uri: manipulated.uri,
+        base64: manipulated.base64,
+        fileName: `bill-${Date.now()}.jpg`,
+        mimeType: 'image/jpeg',
+      }].slice(0, 5 - existingImages.length));
+    }
   };
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }} keyboardVerticalOffset={0}>
   <View style={{ flex: 1 }}>
   <ScrollView ref={scrollRef} style={{ flex: 1, backgroundColor: colors.background }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: spacing.lg, paddingTop: 54, paddingBottom: 120 }}>
     <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800' }}>{initialBill ? 'Sửa bill' : 'Thêm bill'}</Text>
     <Field label="Tên bill"><TextInput autoFocus value={name} onChangeText={setName} style={input} /></Field>
-    <Field label="Tổng tiền VND"><TextInput value={total} onChangeText={(value) => setTotal(formatNumberInput(value))} keyboardType="number-pad" style={input} /></Field>
-    <Field label="Ngày bill"><TextInput value={billDate} onChangeText={setBillDate} placeholder="YYYY-MM-DD" style={input} /></Field>
-    <Field label="Ngày thanh toán"><TextInput value={paymentDate} onChangeText={setPaymentDate} placeholder="YYYY-MM-DD" style={input} /></Field>
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <View style={{ flex: 1 }}><Field label="Tổng tiền VND"><TextInput value={total} onChangeText={(value) => setTotal(formatNumberInput(value))} keyboardType="number-pad" style={input} /></Field></View>
+      <View style={{ flex: 1 }}><Field label="Ngày thanh toán"><TextInput value={paymentDate} onChangeText={setPaymentDate} placeholder="YYYY-MM-DD" style={input} /></Field></View>
+    </View>
     <Field label="Chuyến đi"><View style={choices}>{trips.filter((t) => !t.is_deleted).map((t) => <Choice key={t.id} selected={tripId === t.id} label={t.name} onPress={() => setTripId(t.id)} />)}</View></Field>
     <Field label="Người ứng tiền"><View style={choices}>{activeUsers.map((u) => {
       const selected = paidBy === u.id;

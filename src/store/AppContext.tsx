@@ -5,13 +5,15 @@ import { equalSplit, customSplit } from '../utils/split';
 import { uuid } from '../utils/money';
 
 type CreateBillInput = {
+  id?: string;
   trip_id: string;
   name: string;
   total_amount: number;
   paid_by_user_id: string;
   split_method: 'EQUAL' | 'CUSTOM';
   note?: string;
-  bill_date: string;
+  bill_date?: string;
+  payment_date?: string;
   participants: string[];
   allocations?: Record<string, number>;
 };
