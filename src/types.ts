@@ -2,6 +2,7 @@ export type User = {
   id: string;
   name: string;
   avatar_color?: string;
+  avatar?: string;
   note?: string;
   created_at: string;
   updated_at: string;
@@ -55,6 +56,7 @@ export type Bill = {
   split_method: 'EQUAL' | 'CUSTOM';
   note?: string;
   bill_date: string;
+  payment_date?: string;
   created_at: string;
   updated_at: string;
   is_deleted: boolean;
@@ -73,6 +75,17 @@ export type PaymentHistory = {
   action_source: 'DETAIL' | 'BILL_MASTER';
   request_id: string;
   note?: string;
+};
+
+export type BillImage = {
+  id: string;
+  bill_id: string;
+  file_name: string;
+  mime_type: string;
+  image_url: string;
+  created_at: string;
+  is_deleted: boolean;
+  deleted_at?: string;
 };
 
 export type AppConfig = { webAppUrl: string; spreadsheetId: string };

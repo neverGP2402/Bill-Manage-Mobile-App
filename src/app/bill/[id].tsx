@@ -25,7 +25,7 @@ export default function BillDetail() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: spacing.lg, paddingTop: 54 }}>
       <Pressable onPress={() => router.back()}><Text style={{ color: colors.primary, fontWeight: '700' }}>← Quay lại</Text></Pressable>
       <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800', marginTop: 14 }}>{bill.name}</Text>
-      <Pressable onPress={() => router.push({ pathname: '/bill/edit/[id]', params: { id: bill.id } })} style={{ marginTop: 10 }}><Text style={{ color: colors.primary, fontWeight: '700' }}>Sửa bill</Text></Pressable>
+      <Pressable onPress={() => router.push({ pathname: '/bill/edit/[id]', params: { id: bill.id } })} style={{ marginTop: 10, alignSelf: 'flex-start', backgroundColor: '#E8DDF8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill }}><Text style={{ color: colors.primary, fontWeight: '700' }}>Sửa bill</Text></Pressable>
       <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{paidBy} ứng tiền</Text>
       <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.lg, borderWidth: 1, borderColor: colors.border }}>
         <Text style={{ color: colors.textSecondary }}>Tổng tiền</Text><Text style={{ color: colors.primary, fontSize: 24, fontWeight: '800' }}>{formatVnd(bill.total_amount)}</Text>
@@ -40,11 +40,11 @@ export default function BillDetail() {
         return <View key={detail.id} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border }}>
           <Text style={{ color: colors.text, fontWeight: '800' }}>{debtor}</Text>
           <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Phân bổ {formatVnd(detail.allocated_amount)} · Còn nợ {formatVnd(remaining)}</Text>
-          <Text style={{ color: detail.status === 'PAID' ? colors.success : colors.warning, marginTop: 4, fontWeight: '700' }}>{detail.status}</Text>
-          {detail.status === 'UNPAID' ? <Pressable disabled={isPending(`payment.detail:${detail.id}`)} onPress={() => confirmOne(detail.id)} style={{ backgroundColor: colors.secondary, padding: 12, borderRadius: radius.pill, alignItems: 'center', marginTop: 10, opacity: isPending(`payment.detail:${detail.id}`) ? .65 : 1 }}><Text style={{ color: colors.text, fontWeight: '800' }}>{isPending(`payment.detail:${detail.id}`) ? 'Đang xác nhận...' : 'Xác nhận đã thanh toán'}</Text></Pressable> : null}
+          <Text style={{ color: detail.status === 'PAID' ? colors.success : colors.warning, marginTop: 4, fontWeight: '700' }}>{detail.status === 'PAID' ? 'Đã thanh toán' : 'Chưa thanh toán'}</Text>
+          {detail.status === 'UNPAID' ? <Pressable disabled={isPending(`payment.detail:${detail.id}`)} onPress={() => confirmOne(detail.id)} style={{ backgroundColor: '#C9F1DE', padding: 12, borderRadius: radius.pill, alignItems: 'center', marginTop: 10, opacity: isPending(`payment.detail:${detail.id}`) ? .65 : 1 }}><Text style={{ color: colors.text, fontWeight: '800' }}>{isPending(`payment.detail:${detail.id}`) ? 'Đang xác nhận...' : 'Xác nhận đã thanh toán'}</Text></Pressable> : null}
         </View>;
       })}
-      {outstanding > 0 ? <Pressable disabled={isPending(`payment.bill:${bill.id}`)} onPress={confirmWhole} style={{ backgroundColor: colors.primary, padding: 15, borderRadius: radius.pill, alignItems: 'center', marginTop: spacing.lg, opacity: isPending(`payment.bill:${bill.id}`) ? .65 : 1 }}><Text style={{ color: '#fff', fontWeight: '800' }}>{isPending(`payment.bill:${bill.id}`) ? 'Đang xác nhận...' : 'Xác nhận toàn bộ đã thanh toán'}</Text></Pressable> : null}
+      {outstanding > 0 ? <Pressable disabled={isPending(`payment.bill:${bill.id}`)} onPress={confirmWhole} style={{ backgroundColor: '#9B83D9', padding: 15, borderRadius: radius.pill, alignItems: 'center', marginTop: spacing.lg, opacity: isPending(`payment.bill:${bill.id}`) ? .65 : 1 }}><Text style={{ color: '#fff', fontWeight: '800' }}>{isPending(`payment.bill:${bill.id}`) ? 'Đang xác nhận...' : 'Xác nhận toàn bộ đã thanh toán'}</Text></Pressable> : null}
       <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18, marginTop: spacing.lg }}>Lịch sử thanh toán</Text>
       {paymentHistory.filter((p) => p.bill_id === bill.id).map((payment) => {
         const debtor = users.find((u) => u.id === payment.debtor_user_id)?.name ?? 'Không rõ';
@@ -57,7 +57,7 @@ export default function BillDetail() {
       {paymentHistory.every((p) => p.bill_id !== bill.id) ? <Text style={{ color: colors.textSecondary, marginTop: 8 }}>Chưa có lịch sử thanh toán.</Text> : null}
       <Pressable onPress={() => Alert.alert(bill.is_deleted ? 'Khôi phục bill?' : 'Xóa mềm bill?', 'Thao tác này có thể hoàn tác.', [
         { text: 'Hủy', style: 'cancel' }, { text: 'Xác nhận', onPress: () => void (bill.is_deleted ? restoreBill(bill.id) : softDeleteBill(bill.id)) },
-      ])} disabled={isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`)} style={{ padding: 15, alignItems: 'center', marginTop: 10, opacity: isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? .65 : 1 }}><Text style={{ color: bill.is_deleted ? colors.success : colors.danger, fontWeight: '700' }}>{isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? 'Đang xử lý...' : bill.is_deleted ? 'Khôi phục bill' : 'Xóa mềm bill'}</Text></Pressable>
+      ])} disabled={isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`)} style={{ padding: 15, alignItems: 'center', marginTop: 10, backgroundColor: bill.is_deleted ? '#C9F1DE' : '#F5D0D0', borderRadius: radius.pill, opacity: isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? .65 : 1 }}><Text style={{ color: bill.is_deleted ? '#397A59' : '#A34444', fontWeight: '700' }}>{isPending(`bill.delete:${bill.id}`) || isPending(`bill.restore:${bill.id}`) ? 'Đang xử lý...' : bill.is_deleted ? 'Khôi phục bill' : 'Xóa mềm bill'}</Text></Pressable>
     </ScrollView>
   );
 }

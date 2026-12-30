@@ -589,6 +589,7 @@ Báo cáo nằm trong Dashboard, có thể thu gọn/mở rộng; không tạo t
 | id | UUID | Yes | User ID |
 | name | String | Yes | Tên thành viên |
 | avatar_color | String | No | Màu avatar |
+| avatar | String | No | Tên file avatar mặc định |
 | note | String | No | Ghi chú |
 | created_at | ISO DateTime | Yes | Ngày tạo |
 | updated_at | ISO DateTime | Yes | Ngày cập nhật |

@@ -1,11 +1,12 @@
-const SHEETS = ['Trips','Users','Categories','Bills','BillDetails','PaymentHistory'];
+const SHEETS = ['Trips','Users','Categories','Bills','BillDetails','PaymentHistory','BillImages'];
 const HEADERS = {
   Trips: ['id','name','description','start_date','end_date','currency','created_at','updated_at','is_deleted','deleted_at'],
-  Users: ['id','name','avatar_color','note','created_at','updated_at','is_deleted','deleted_at'],
+  Users: ['id','name','avatar_color','avatar','note','created_at','updated_at','is_deleted','deleted_at'],
   Categories: ['id','name','icon','color','sort_order','is_active'],
-  Bills: ['id','trip_id','name','category_id','total_amount','paid_by_user_id','split_method','note','bill_date','created_at','updated_at','is_deleted','deleted_at'],
+  Bills: ['id','trip_id','name','category_id','total_amount','paid_by_user_id','split_method','note','bill_date','payment_date','created_at','updated_at','is_deleted','deleted_at'],
   BillDetails: ['id','bill_id','debtor_user_id','creditor_user_id','allocated_amount','amount_due','amount_paid','status','note','created_at','updated_at','paid_at'],
   PaymentHistory: ['id','bill_id','bill_detail_id','debtor_user_id','creditor_user_id','amount','paid_at','action_source','request_id','note'],
+  BillImages: ['id','bill_id','file_name','mime_type','image_url','created_at','is_deleted','deleted_at'],
 };
 
 function doGet(e) {
@@ -15,7 +16,7 @@ function doGet(e) {
     const action = e && e.parameter && e.parameter.action ? e.parameter.action : 'app.health';
     const payload = e && e.parameter && e.parameter.payload ? JSON.parse(e.parameter.payload) : {};
     if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
-    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill'];
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete'];
     if (writeActions.indexOf(action) >= 0 && !requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
     const data = writeActions.indexOf(action) >= 0
       ? executeWrite(requestId, () => routeAction(action,payload))
@@ -38,7 +39,7 @@ function doPost(e) {
     if (action === 'payment.confirmDetail' || action === 'payment.confirmBill') payload.requestId = requestId;
     if (!action) throw appError('VALIDATION_ERROR','Thiếu action.');
     if (!requestId) throw appError('VALIDATION_ERROR','Thiếu requestId.');
-    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill'];
+    const writeActions = ['trip.create','trip.update','user.create','user.update','user.softDelete','user.restore','bill.create','bill.update','bill.softDelete','bill.restore','payment.confirmDetail','payment.confirmBill','billImage.uploadChunk','billImage.uploadFinalize','billImage.delete'];
     const data = writeActions.indexOf(action) >= 0 ? executeWrite(requestId, () => routeAction(action,payload)) : routeAction(action,payload);
     return jsonResponse({success:true,data,error:null,meta:{requestId,timestamp:new Date().toISOString()}});
   } catch (error) {
@@ -97,6 +98,10 @@ function routeAction(action,payload) {
     case 'payment.confirmDetail': return confirmDetail(payload);
     case 'payment.confirmBill': return confirmBill(payload);
     case 'payment.history': return readRows('PaymentHistory');
+    case 'billImage.list': return readRows('BillImages').filter(r=>!r.is_deleted);
+    case 'billImage.uploadChunk': return uploadBillImageChunk(payload);
+    case 'billImage.uploadFinalize': return finalizeBillImageUpload(payload);
+    case 'billImage.delete': return deleteBillImage(payload);
     case 'report.summary': return reportSummary();
     case 'report.expenses': return reportExpenses();
     default: throw appError('VALIDATION_ERROR','Action không hỗ trợ.');
@@ -110,7 +115,12 @@ function getSpreadsheet() {
 }
 
 function getSheet(name) {
-  const sheet = getSpreadsheet().getSheetByName(name);
+  let sheet = getSpreadsheet().getSheetByName(name);
+  if (!sheet && name === 'BillImages') {
+    const existing = getSpreadsheet().getSheets().filter(s=>s.getName().trim()===name)[0];
+    sheet = existing || getSpreadsheet().insertSheet(name);
+    if (sheet.getLastRow()===0) sheet.getRange(1,1,1,HEADERS[name].length).setValues([HEADERS[name]]);
+  }
   if (!sheet) throw appError('SERVER_ERROR','Không tìm thấy sheet ' + name + '.');
   const header = sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0];
   const expected = HEADERS[name];
@@ -201,7 +211,7 @@ function updateTrip(p) {
 
 function createUser(p) {
   const timestamp=now();
-  const row={id:uuid(),name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',note:p.note||'',created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
+  const row={id:uuid(),name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',avatar:p.avatar||'',note:p.note||'',created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
   appendRow('Users',row); return row;
 }
 
@@ -209,7 +219,7 @@ function updateUser(p) {
   const id=requireUuid(p.id,'User ID');
   const current=findRow('Users',id);
   if (p.updated_at && p.updated_at!==current.updated_at) throw appError('CONFLICT','Dữ liệu thành viên đã thay đổi.');
-  return setRow('Users',id,{name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',note:p.note||'',updated_at:now()});
+  return setRow('Users',id,{name:requireText(p.name,'Tên thành viên'),avatar_color:p.avatar_color||'',avatar:p.avatar||'',note:p.note||'',updated_at:now()});
 }
 
 function softDeleteUser(p) {
@@ -277,7 +287,7 @@ function createBill(p) {
   const validated=validateBillPayload(p);
   const timestamp=now();
   const billId=uuid();
-  const bill={id:billId,trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||timestamp,created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
+  const bill={id:billId,trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||timestamp,payment_date:p.payment_date||timestamp,created_at:timestamp,updated_at:timestamp,is_deleted:false,deleted_at:''};
   appendRow('Bills',bill);
   validated.allocations.filter(a=>a.userId!==validated.paidBy).forEach(a=>{
     appendRow('BillDetails',{id:uuid(),bill_id:billId,debtor_user_id:a.userId,creditor_user_id:validated.paidBy,allocated_amount:a.amount,amount_due:a.amount,amount_paid:0,status:'UNPAID',note:'',created_at:timestamp,updated_at:timestamp,paid_at:''});
@@ -297,7 +307,7 @@ function updateBill(p) {
   const sameAllocations=Object.keys(oldAllocations).length===Object.keys(newAllocations).length && Object.keys(oldAllocations).every(key=>oldAllocations[key]===newAllocations[key]);
   if (paidDetails.length && (validated.paidBy!==current.paid_by_user_id || !sameAllocations)) throw appError('CONFLICT','Bill đã có thanh toán; thay đổi người ứng tiền/phân bổ không thể reconcile an toàn.');
   const timestamp=now();
-  setRow('Bills',id,{trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||current.bill_date,updated_at:timestamp});
+  setRow('Bills',id,{trip_id:validated.tripId,name:requireText(p.name,'Tên bill'),category_id:p.category_id||'',total_amount:requireNumber(p.total_amount,'Tổng tiền'),paid_by_user_id:validated.paidBy,split_method:p.split_method,note:p.note||'',bill_date:p.bill_date||current.bill_date,payment_date:p.payment_date||current.payment_date||current.bill_date,updated_at:timestamp});
   if (!paidDetails.length) {
     const all=readRows('BillDetails').filter(d=>d.bill_id!==id);
     validated.allocations.filter(a=>a.userId!==validated.paidBy).forEach(a=>all.push({id:uuid(),bill_id:id,debtor_user_id:a.userId,creditor_user_id:validated.paidBy,allocated_amount:a.amount,amount_due:a.amount,amount_paid:0,status:'UNPAID',note:'',created_at:timestamp,updated_at:timestamp,paid_at:''}));
@@ -314,6 +324,68 @@ function softDeleteBill(p) {
 function restoreBill(p) {
   const id=requireUuid(p.id,'Bill ID');
   return setRow('Bills',id,{is_deleted:false,deleted_at:'',updated_at:now()});
+}
+
+function getOrCreateImageFolder() {
+  const folders=DriveApp.getFoldersByName('Bill Manager Images');
+  if (folders.hasNext()) return folders.next();
+  return DriveApp.createFolder('Bill Manager Images');
+}
+
+function uploadBillImageChunk(p) {
+  const uploadId=requireText(p.uploadId,'Upload ID');
+  const chunkIndex=requireNumber(p.chunkIndex,'Chunk index');
+  const totalChunks=requireNumber(p.totalChunks,'Total chunks');
+  const chunk=requireText(p.chunk,'Chunk');
+  if (chunkIndex<0 || chunkIndex>=totalChunks) throw appError('VALIDATION_ERROR','Chunk index không hợp lệ.');
+  PropertiesService.getScriptProperties().setProperty('IMG_CHUNK:' + uploadId + ':' + chunkIndex,chunk);
+  const props=PropertiesService.getScriptProperties();
+  props.setProperty('IMG_META:' + uploadId,JSON.stringify({fileName:p.fileName,mimeType:p.mimeType,totalChunks}));
+  props.setProperty('IMG_TOTAL:' + uploadId,String(totalChunks));
+  props.setProperty('IMG_FILE:' + uploadId,p.fileName||'');
+  props.setProperty('IMG_MIME:' + uploadId,p.mimeType||'');
+  return {uploadId,chunkIndex,totalChunks};
+}
+
+function finalizeBillImageUpload(p) {
+  const uploadId=requireText(p.uploadId,'Upload ID');
+  const props=PropertiesService.getScriptProperties();
+  const totalChunks=requireNumber(props.getProperty('IMG_TOTAL:' + uploadId),'Total chunks');
+  const fileName=p.fileName||props.getProperty('IMG_FILE:' + uploadId)||'';
+  const mimeType=p.mimeType||props.getProperty('IMG_MIME:' + uploadId)||'';
+  const chunks=[];
+  for (let i=0;i<totalChunks;i++) {
+    const chunk=props.getProperty('IMG_CHUNK:' + uploadId + ':' + i);
+    if (!chunk) throw appError('VALIDATION_ERROR','Thiếu chunk ảnh.');
+    chunks.push(chunk);
+  }
+  const result=uploadBillImage({billId:p.billId,fileName,mimeType,base64:chunks.join('')});
+  for (let i=0;i<totalChunks;i++) props.deleteProperty('IMG_CHUNK:' + uploadId + ':' + i);
+  props.deleteProperty('IMG_META:' + uploadId);
+  props.deleteProperty('IMG_TOTAL:' + uploadId);
+  props.deleteProperty('IMG_FILE:' + uploadId);
+  props.deleteProperty('IMG_MIME:' + uploadId);
+  return result;
+}
+
+function uploadBillImage(p) {
+  const billId=requireUuid(p.billId,'Bill ID');
+  findRow('Bills',billId);
+  const fileName=requireText(p.fileName,'Tên file');
+  const mimeType=requireText(p.mimeType,'Mime type');
+  const base64=requireText(p.base64,'Base64');
+  const blob=Utilities.newBlob(Utilities.base64Decode(base64),mimeType,fileName);
+  const file=getOrCreateImageFolder().createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK,DriveApp.Permission.VIEW);
+  const timestamp=now();
+  const row={id:uuid(),bill_id:billId,file_name:fileName,mime_type:mimeType,image_url:file.getUrl(),created_at:timestamp,is_deleted:false,deleted_at:''};
+  appendRow('BillImages',row);
+  return row;
+}
+
+function deleteBillImage(p) {
+  const id=requireUuid(p.id,'BillImage ID');
+  return setRow('BillImages',id,{is_deleted:true,deleted_at:now()});
 }
 
 function confirmDetail(p) {

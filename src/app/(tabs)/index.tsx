@@ -14,6 +14,14 @@ function statusFor(details: Array<{ status: 'UNPAID' | 'PAID' }>) {
   return 'PARTIAL';
 }
 
+function statusVi(status: string) {
+  if (status === 'UNPAID') return 'Chưa thanh toán';
+  if (status === 'PARTIAL') return 'Thanh toán một phần';
+  if (status === 'PAID') return 'Đã thanh toán';
+  if (status === 'NO_DEBT') return 'Không có công nợ';
+  return status;
+}
+
 export default function Dashboard() {
   const { bills, users, loading, error, refresh } = useApp();
   const [search, setSearch] = useState('');
@@ -24,7 +32,7 @@ export default function Dashboard() {
     const matchesSearch = `${bill.name} ${bill.note ?? ''} ${paidBy}`.toLowerCase().includes(search.toLowerCase());
     const status = statusFor(bill.details ?? []);
     return matchesSearch && (statusFilter === 'ALL' || status === statusFilter);
-  });
+  }).sort((a, b) => b.bill_date.localeCompare(a.bill_date));
   const total = active.reduce((sum, bill) => sum + bill.total_amount, 0);
   const collected = active.reduce((sum, bill) => sum + (bill.details?.reduce((a, d) => a + d.amount_paid, 0) ?? 0), 0);
   const outstanding = active.reduce((sum, bill) => sum + (bill.details?.reduce((a, d) => a + d.amount_due - d.amount_paid, 0) ?? 0), 0);
@@ -56,7 +64,7 @@ export default function Dashboard() {
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.lg }}>
           <Text style={{ color: colors.text, fontWeight: '800', fontSize: 18 }}>Bill gần đây</Text>
-          <Pressable onPress={() => router.push('/bill-form')} style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}><CirclePlus size={20} color={colors.primary} /><Text style={{ color: colors.primary, fontWeight: '700' }}>Thêm bill</Text></Pressable>
+          <Pressable onPress={() => router.push('/bill-form')} style={{ flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: '#E8DDF8', paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.pill }}><CirclePlus size={20} color={colors.primary} /><Text style={{ color: colors.primary, fontWeight: '700' }}>Thêm bill</Text></Pressable>
         </View>
         {filtered.length === 0 ? (
           <View style={{ padding: 32, alignItems: 'center' }}>
@@ -70,16 +78,17 @@ export default function Dashboard() {
           const status = statusFor(bill.details ?? []);
           return (
             <Pressable key={bill.id} onPress={() => router.push({ pathname: '/bill/[id]', params: { id: bill.id } })} style={{ backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, marginTop: spacing.sm, borderWidth: 1, borderColor: colors.border }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>{bill.name}</Text>
-                <Text style={{ color: colors.primary, fontWeight: '800' }}>{formatVnd(bill.total_amount)}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                <Text numberOfLines={1} ellipsizeMode="tail" style={{ color: colors.text, fontWeight: '800', fontSize: 16, flex: 1 }}>{bill.name}</Text>
+                <Text style={{ color: colors.primary, fontWeight: '800', flexShrink: 0 }}>{formatVnd(bill.total_amount)}</Text>
               </View>
               <Text style={{ color: colors.textSecondary, marginTop: 6 }}>{paidBy} ứng tiền</Text>
-              <Text style={{ color: status === 'PAID' ? colors.success : colors.warning, marginTop: 6, fontWeight: '700' }}>{status}</Text>
+              <Text style={{ color: colors.textSecondary, marginTop: 4 }}>Ngày bill: {new Date(bill.bill_date).toLocaleDateString('vi-VN')}</Text>
+              <Text style={{ color: status === 'PAID' ? colors.success : status === 'NO_DEBT' ? colors.success : colors.warning, marginTop: 6, fontWeight: '700' }}>{statusVi(status)}</Text>
             </Pressable>
           );
         })}
-        <Pressable onPress={() => void refresh()} style={{ alignItems: 'center', padding: 24 }}><RefreshCw size={20} color={colors.textSecondary} /><Text style={{ color: colors.textSecondary, marginTop: 6 }}>Làm mới</Text></Pressable>
+        <Pressable onPress={() => void refresh()} style={{ alignItems: 'center', padding: 12, backgroundColor: '#E8DDF8', borderRadius: radius.pill, marginHorizontal: 70, marginTop: 18 }}><RefreshCw size={20} color={colors.primary} /><Text style={{ color: colors.primary, marginTop: 4, fontWeight: '700' }}>Làm mới</Text></Pressable>
       </View>
     </ScrollView>
   );

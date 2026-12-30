@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiRequest, getConfig, saveConfig } from '../services/api';
-import { AppConfig, Bill, PaymentHistory, Trip, User } from '../types';
+import { AppConfig, Bill, BillImage, PaymentHistory, Trip, User } from '../types';
 import { equalSplit, customSplit } from '../utils/split';
 import { uuid } from '../utils/money';
 
@@ -16,27 +16,29 @@ type CreateBillInput = {
   allocations?: Record<string, number>;
 };
 
-type PendingTask = () => Promise<void>;
+type PendingTask = () => Promise<unknown>;
 
 type ContextValue = {
   users: User[];
   trips: Trip[];
   bills: Bill[];
   paymentHistory: PaymentHistory[];
+  billImages: BillImage[];
   loading: boolean;
   error: string | null;
   config: AppConfig | null;
   isPending: (key: string) => boolean;
+  isProcessing: boolean;
   refresh: () => Promise<void>;
   configure: (config: AppConfig) => Promise<void>;
-  createUser: (name: string, avatar_color?: string, note?: string) => Promise<void>;
-  updateUser: (id: string, name: string, avatar_color?: string, note?: string) => Promise<void>;
+  createUser: (name: string, avatar_color?: string, avatar?: string, note?: string) => Promise<void>;
+  updateUser: (id: string, name: string, avatar_color?: string, avatar?: string, note?: string) => Promise<void>;
   softDeleteUser: (id: string) => Promise<void>;
   restoreUser: (id: string) => Promise<void>;
   createTrip: (input: { name: string; description?: string; start_date?: string; end_date?: string; currency?: string }) => Promise<void>;
   updateTrip: (id: string, input: { name: string; description?: string; start_date?: string; end_date?: string; currency?: string }) => Promise<void>;
-  createBill: (input: CreateBillInput) => Promise<void>;
-  updateBill: (id: string, input: CreateBillInput) => Promise<void>;
+  createBill: (input: CreateBillInput) => Promise<string>;
+  updateBill: (id: string, input: CreateBillInput) => Promise<string>;
   softDeleteBill: (id: string) => Promise<void>;
   restoreBill: (id: string) => Promise<void>;
   confirmDetail: (billDetailId: string) => Promise<void>;
@@ -50,26 +52,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [paymentHistory, setPaymentHistory] = useState<PaymentHistory[]>([]);
+  const [billImages, setBillImages] = useState<BillImage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const pendingRef = React.useRef(new Set<string>());
+  const pendingPromiseRef = React.useRef(new Map<string, Promise<unknown>>());
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
 
   const runPending = useCallback((key: string, task: object) => {
-    if (pendingRef.current.has(key)) return Promise.resolve();
+    const existing = pendingPromiseRef.current.get(key);
+    if (existing) return existing;
+    if (pendingRef.current.size > 0) return Promise.reject(new Error('Đang xử lý dữ liệu khác.'));
     pendingRef.current.add(key);
     setPendingKeys(new Set(pendingRef.current));
     const taskFn = task as PendingTask;
-    return taskFn().finally(() => {
+    const promise = taskFn().finally(() => {
       pendingRef.current.delete(key);
+      pendingPromiseRef.current.delete(key);
       setPendingKeys(new Set(pendingRef.current));
     });
+    pendingPromiseRef.current.set(key, promise);
+    return promise;
   }, []);
 
   const isPending = useCallback((key: string) => pendingKeys.has(key), [pendingKeys]);
+  const isProcessing = pendingKeys.size > 0;
 
-  const refresh = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -79,16 +89,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setError('Chưa cấu hình Apps Script Web App URL.');
         return;
       }
-      const [apiUsers, apiTrips, apiBills, apiHistory] = await Promise.all([
+      const [apiUsers, apiTrips, apiBills, apiHistory, apiImages] = await Promise.all([
         apiRequest<User[]>('user.list'),
         apiRequest<Trip[]>('trip.list'),
         apiRequest<Bill[]>('bill.list'),
         apiRequest<PaymentHistory[]>('payment.history'),
+        apiRequest<BillImage[]>('billImage.list'),
       ]);
       setUsers(apiUsers);
       setTrips(apiTrips);
       setBills(apiBills);
       setPaymentHistory(apiHistory);
+      setBillImages(apiImages);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Không thể tải dữ liệu.');
     } finally {
@@ -96,72 +108,78 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    await runPending('data.refresh', loadData);
+  }, [loadData, runPending]);
+
   useEffect(() => {
-    const timer = setTimeout(() => { void refresh(); }, 0);
+    const timer = setTimeout(() => { void loadData(); }, 0);
     return () => clearTimeout(timer);
-  }, [refresh]);
+  }, [loadData]);
 
   const configure = useCallback(async (next: AppConfig) => {
     await runPending('config.save', async () => {
     await saveConfig(next);
     setConfig(next);
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
-  const createUser = useCallback(async (name: string, avatar_color?: string, note?: string) => {
+  const createUser = useCallback(async (name: string, avatar_color?: string, avatar?: string, note?: string) => {
     await runPending('user.create', async () => {
-    await apiRequest('user.create', { name, avatar_color, note }, uuid());
-    await refresh();
+    await apiRequest('user.create', { name, avatar_color, avatar, note }, uuid());
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
-  const updateUser = useCallback(async (id: string, name: string, avatar_color?: string, note?: string) => {
+  const updateUser = useCallback(async (id: string, name: string, avatar_color?: string, avatar?: string, note?: string) => {
     await runPending(`user.update:${id}`, async () => {
-    await apiRequest('user.update', { id, name, avatar_color, note }, uuid());
-    await refresh();
+    await apiRequest('user.update', { id, name, avatar_color, avatar, note }, uuid());
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const softDeleteUser = useCallback(async (id: string) => {
     await runPending(`user.delete:${id}`, async () => {
     await apiRequest('user.softDelete', { id }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const restoreUser = useCallback(async (id: string) => {
     await runPending(`user.restore:${id}`, async () => {
     await apiRequest('user.restore', { id }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const createTrip = useCallback(async (input: { name: string; description?: string; start_date?: string; end_date?: string; currency?: string }) => {
     await runPending('trip.create', async () => {
     await apiRequest('trip.create', input, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const updateTrip = useCallback(async (id: string, input: { name: string; description?: string; start_date?: string; end_date?: string; currency?: string }) => {
     await runPending(`trip.update:${id}`, async () => {
     await apiRequest('trip.update', { id, ...input }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const createBill = useCallback(async (input: CreateBillInput) => {
-    await runPending('bill.create', async () => {
+    const billId = await runPending('bill.create', async () => {
     const allocations = input.split_method === 'EQUAL'
       ? equalSplit(input.total_amount, input.participants)
       : input.participants.map((userId) => ({ userId, amount: input.allocations?.[userId] ?? 0 }));
     const split = customSplit(input.total_amount, allocations);
     if (input.split_method === 'CUSTOM' && !split.valid) throw new Error('Tổng phân bổ chưa bằng tổng bill.');
-    await apiRequest('bill.create', { ...input, allocations }, uuid());
-    await refresh();
+    const bill = await apiRequest<Bill>('bill.create', { ...input, allocations }, uuid());
+    await loadData();
+    return bill.id;
     });
-  }, [refresh, runPending]);
+    return billId as string;
+  }, [loadData, runPending]);
 
   const updateBill = useCallback(async (id: string, input: CreateBillInput) => {
     await runPending(`bill.update:${id}`, async () => {
@@ -183,42 +201,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const split = customSplit(input.total_amount, allocations);
     if (input.split_method === 'CUSTOM' && !split.valid) throw new Error('Tổng phân bổ chưa bằng tổng bill.');
     await apiRequest('bill.update', { id, ...input, allocations }, uuid());
-    await refresh();
+    await loadData();
+    return id;
     });
-  }, [bills, refresh, runPending]);
+    return id;
+  }, [bills, loadData, runPending]);
 
   const softDeleteBill = useCallback(async (id: string) => {
     await runPending(`bill.delete:${id}`, async () => {
     await apiRequest('bill.softDelete', { id }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const restoreBill = useCallback(async (id: string) => {
     await runPending(`bill.restore:${id}`, async () => {
     await apiRequest('bill.restore', { id }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const confirmDetail = useCallback(async (billDetailId: string) => {
     await runPending(`payment.detail:${billDetailId}`, async () => {
     await apiRequest('payment.confirmDetail', { billDetailId }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const confirmBill = useCallback(async (billId: string) => {
     await runPending(`payment.bill:${billId}`, async () => {
     await apiRequest('payment.confirmBill', { billId }, uuid());
-    await refresh();
+    await loadData();
     });
-  }, [refresh, runPending]);
+  }, [loadData, runPending]);
 
   const value = useMemo<ContextValue>(() => ({
-    users, trips, bills, paymentHistory, loading, error, config,
-    isPending, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill,
-  }), [users, trips, bills, paymentHistory, loading, error, config, isPending, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
+    users, trips, bills, paymentHistory, billImages, loading, error, config,
+    isPending, isProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill,
+  }), [users, trips, bills, paymentHistory, billImages, loading, error, config, isPending, isProcessing, refresh, configure, createUser, updateUser, softDeleteUser, restoreUser, createTrip, updateTrip, createBill, updateBill, softDeleteBill, restoreBill, confirmDetail, confirmBill]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
